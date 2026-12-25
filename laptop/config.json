@@ -1,5 +1,5 @@
 {
-  "language": "ru",
+  "language": "de",
   "available_languages": [
     "en",
     "ru",
@@ -8,7 +8,7 @@
   "robot_product": "x",
   "robot_name_filter": "x",
   "scan_timeout_s": 10.0,
-  "default_speed": 6,
+  "default_speed": 1,
   "max_speed": 12,
   "invert_drive": true,
   "max_move_seconds": 4.0,

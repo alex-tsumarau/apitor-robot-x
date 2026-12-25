@@ -19,12 +19,12 @@ log = logging.getLogger(__name__)
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.json"
 
 _DEFAULTS: dict = {
-    "language": "en",
+    "language": "de",
     "available_languages": ["en", "ru", "de"],
     "robot_product": "x",
     "robot_name_filter": "x",
     "scan_timeout_s": 10.0,
-    "default_speed": 6,
+    "default_speed": 1,
     "max_speed": 12,
     "invert_drive": False,
     "max_move_seconds": 4.0,
@@ -52,12 +52,12 @@ _DEFAULTS: dict = {
 
 @dataclass
 class AppConfig:
-    language: str = "en"
+    language: str = "de"
     available_languages: list[str] = field(default_factory=lambda: ["en", "ru", "de"])
     robot_product: str = "x"
     robot_name_filter: str = "x"
     scan_timeout_s: float = 10.0
-    default_speed: int = 6
+    default_speed: int = 1
     max_speed: int = 12
     invert_drive: bool = False
     max_move_seconds: float = 4.0
