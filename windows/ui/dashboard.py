@@ -192,7 +192,7 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ #
     def _build_ui(self) -> None:
         self.setWindowTitle("Robot X Studio")
-        self.resize(760, 640)
+        self.resize(480, 640)
 
         central = QWidget(self)
         self.setCentralWidget(central)
@@ -230,11 +230,11 @@ class MainWindow(QMainWindow):
         layout.addLayout(top_row)
 
         run_row = QHBoxLayout()
-        self.run_action_label = QLabel("Run: idle")
-        self.run_motors_label = QLabel("Motors: —")
-        self.run_speed_label = QLabel("Speed: —")
-        self.run_duration_label = QLabel("Duration: —")
-        self.run_remaining_label = QLabel("Remaining: —")
+        self.run_action_label = QLabel("🤖 Action: idle")
+        self.run_motors_label = QLabel("⚙️ Motors: —")
+        self.run_speed_label = QLabel("🚀 Speed: —")
+        self.run_duration_label = QLabel("⏱ Duration: —")
+        self.run_remaining_label = QLabel("⌛ Left: —")
         for label in (
             self.run_action_label,
             self.run_motors_label,
@@ -252,7 +252,7 @@ class MainWindow(QMainWindow):
     def _build_sensor_panel(self) -> QGroupBox:
         box = QGroupBox("Sensors")
         layout = QHBoxLayout(box)
-        self.left_sensor_title = QLabel("Left")
+        self.left_sensor_title = QLabel("🧭 S1 Left")
         self.left_sensor_dot = QLabel("●")
         self.left_sensor_value = QLabel("—")
         self._set_dot_style(self.left_sensor_dot, "#7f8c8d")
@@ -264,7 +264,7 @@ class MainWindow(QMainWindow):
         left_col.addWidget(self.left_sensor_dot)
         left_col.addWidget(self.left_sensor_value)
 
-        self.right_sensor_title = QLabel("Right")
+        self.right_sensor_title = QLabel("🧭 S2 Right")
         self.right_sensor_dot = QLabel("●")
         self.right_sensor_value = QLabel("—")
         self._set_dot_style(self.right_sensor_dot, "#7f8c8d")
@@ -276,7 +276,7 @@ class MainWindow(QMainWindow):
         right_col.addWidget(self.right_sensor_dot)
         right_col.addWidget(self.right_sensor_value)
 
-        self.color_sensor_title = QLabel("Color")
+        self.color_sensor_title = QLabel("🎨 Color")
         self.color_sensor_dot = QLabel("●")
         self.color_sensor_value = QLabel("COL —")
         self._set_dot_style(self.color_sensor_dot, "#7f8c8d")
@@ -346,6 +346,11 @@ class MainWindow(QMainWindow):
         friction_row.addWidget(self.turn_effective_label)
         friction_row.addStretch(1)
         layout.addLayout(friction_row)
+
+        self.motor_map_label = QLabel()
+        self.motor_map_label.setWordWrap(True)
+        self._refresh_motor_map_label()
+        layout.addWidget(self.motor_map_label)
         return box
 
     def _build_voice_panel(self) -> QGroupBox:
@@ -654,6 +659,13 @@ class MainWindow(QMainWindow):
     def _sync_invert_button_label(self) -> None:
         self.invert_button.setText("Invert Drive: ON" if self.invert_drive else "Invert Drive: OFF")
 
+    def _refresh_motor_map_label(self) -> None:
+        left_motor = int(self.motors.profile.left_motor)
+        right_motor = int(self.motors.profile.right_motor)
+        self.motor_map_label.setText(
+            f"⚙️ Motor map: M{left_motor} = left wheel, M{right_motor} = right wheel"
+        )
+
     def _on_turn_friction_changed(self, value: float) -> None:
         self.turn_friction_coeff = float(value)
         self.config.turn_friction_coeff = self.turn_friction_coeff
@@ -720,43 +732,45 @@ class MainWindow(QMainWindow):
             return "—"
         parts: list[str] = []
         for motor, direction in targets:
-            parts.append(f"M{motor}:{getattr(direction, 'name', str(direction)).lower()}")
+            name = getattr(direction, "name", str(direction)).lower()
+            arrow = "⬆" if "forward" in name else "⬇" if "backward" in name else name
+            parts.append(f"M{motor} {arrow}")
         return ", ".join(parts)
 
     def _refresh_running_status(self) -> None:
         command = self._active_command
         if command is None:
-            self.run_action_label.setText("Run: idle")
-            self.run_motors_label.setText("Motors: —")
-            self.run_speed_label.setText("Speed: —")
-            self.run_duration_label.setText("Duration: —")
-            self.run_remaining_label.setText("Remaining: —")
+            self.run_action_label.setText("🤖 Action: idle")
+            self.run_motors_label.setText("⚙️ Motors: —")
+            self.run_speed_label.setText("🚀 Speed: —")
+            self.run_duration_label.setText("⏱ Duration: —")
+            self.run_remaining_label.setText("⌛ Left: —")
             return
 
-        self.run_action_label.setText(f"Run: {command.action.value}")
-        self.run_motors_label.setText(f"Motors: {self._format_motor_targets(command.action)}")
-        self.run_speed_label.setText(f"Speed: {command.speed}")
+        self.run_action_label.setText(f"🤖 Action: {command.action.value}")
+        self.run_motors_label.setText(f"⚙️ Motors: {self._format_motor_targets(command.action)}")
+        self.run_speed_label.setText(f"🚀 Speed: {command.speed}")
 
         duration = self._active_duration_s
         if duration is None:
-            self.run_duration_label.setText("Duration: ∞")
-            self.run_remaining_label.setText("Remaining: ∞")
+            self.run_duration_label.setText("⏱ Duration: ∞")
+            self.run_remaining_label.setText("⌛ Left: ∞")
             return
 
-        self.run_duration_label.setText(f"Duration: {duration:.2f}s")
+        self.run_duration_label.setText(f"⏱ Duration: {duration:.2f}s")
         started = self._active_started_at or time.monotonic()
         remaining = max(0.0, duration - (time.monotonic() - started))
-        self.run_remaining_label.setText(f"Remaining: {remaining:.2f}s")
+        self.run_remaining_label.setText(f"⌛ Left: {remaining:.2f}s")
 
         if remaining <= 0.0 and command.action in {Action.FORWARD, Action.BACKWARD, Action.LEFT, Action.RIGHT}:
             self._active_command = None
             self._active_started_at = None
             self._active_duration_s = None
-            self.run_action_label.setText("Run: idle")
-            self.run_motors_label.setText("Motors: —")
-            self.run_speed_label.setText("Speed: —")
-            self.run_duration_label.setText("Duration: —")
-            self.run_remaining_label.setText("Remaining: —")
+            self.run_action_label.setText("🤖 Action: idle")
+            self.run_motors_label.setText("⚙️ Motors: —")
+            self.run_speed_label.setText("🚀 Speed: —")
+            self.run_duration_label.setText("⏱ Duration: —")
+            self.run_remaining_label.setText("⌛ Left: —")
 
     # ------------------------------------------------------------------ #
     # Manual mode
