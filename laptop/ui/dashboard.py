@@ -197,7 +197,7 @@ class MainWindow(QMainWindow):
         self.ai_panel = self._build_ai_panel()
         root.addWidget(self.ai_panel)
         self.console_panel = self._build_console_panel()
-        root.addWidget(self.console_panel, stretch=1)
+        root.addWidget(self.console_panel)
         root.addLayout(self._build_safety_panel())
 
         self.setStatusBar(QStatusBar(self))
@@ -219,12 +219,45 @@ class MainWindow(QMainWindow):
     def _build_sensor_panel(self) -> QGroupBox:
         box = QGroupBox("Sensors")
         layout = QHBoxLayout(box)
-        self.s1_label = QLabel("S1 — Left\n—")
-        self.s2_label = QLabel("S2 — Right\n—")
-        self.color_label = QLabel("Color\n—")
-        for lbl in (self.s1_label, self.s2_label, self.color_label):
-            lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            layout.addWidget(lbl)
+        self.left_sensor_title = QLabel("Left")
+        self.left_sensor_dot = QLabel("●")
+        self.left_sensor_value = QLabel("—")
+        self._set_dot_style(self.left_sensor_dot, "#7f8c8d")
+        self.left_sensor_dot.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.left_sensor_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.left_sensor_value.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        left_col = QVBoxLayout()
+        left_col.addWidget(self.left_sensor_title)
+        left_col.addWidget(self.left_sensor_dot)
+        left_col.addWidget(self.left_sensor_value)
+
+        self.right_sensor_title = QLabel("Right")
+        self.right_sensor_dot = QLabel("●")
+        self.right_sensor_value = QLabel("—")
+        self._set_dot_style(self.right_sensor_dot, "#7f8c8d")
+        self.right_sensor_dot.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.right_sensor_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.right_sensor_value.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        right_col = QVBoxLayout()
+        right_col.addWidget(self.right_sensor_title)
+        right_col.addWidget(self.right_sensor_dot)
+        right_col.addWidget(self.right_sensor_value)
+
+        self.color_sensor_title = QLabel("Color")
+        self.color_sensor_dot = QLabel("●")
+        self.color_sensor_value = QLabel("COL —")
+        self._set_dot_style(self.color_sensor_dot, "#7f8c8d")
+        self.color_sensor_dot.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.color_sensor_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.color_sensor_value.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        color_col = QVBoxLayout()
+        color_col.addWidget(self.color_sensor_title)
+        color_col.addWidget(self.color_sensor_dot)
+        color_col.addWidget(self.color_sensor_value)
+
+        layout.addLayout(left_col)
+        layout.addLayout(right_col)
+        layout.addLayout(color_col)
         return box
 
     def _build_mode_panel(self) -> QGroupBox:
@@ -369,6 +402,8 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(box)
         self.dev_console = QTextEdit()
         self.dev_console.setReadOnly(True)
+        self.dev_console.setMinimumHeight(90)
+        self.dev_console.setMaximumHeight(120)
         self.dev_console.setPlaceholderText("Connection, TX/RX, and command events will appear here.")
         self.dev_console.document().setMaximumBlockCount(400)
         layout.addWidget(self.dev_console)
@@ -449,9 +484,14 @@ class MainWindow(QMainWindow):
     # Sensors
     # ------------------------------------------------------------------ #
     def _on_sensor_reading(self, reading: SensorReading) -> None:
-        self.s1_label.setText(f"S1 — Left\n{reading.s1 if reading.s1 is not None else '—'}")
-        self.s2_label.setText(f"S2 — Right\n{reading.s2 if reading.s2 is not None else '—'}")
-        self.color_label.setText(f"Color\n{reading.color if reading.color is not None else '—'}")
+        self.left_sensor_value.setText(str(reading.s1) if reading.s1 is not None else "—")
+        self.right_sensor_value.setText(str(reading.s2) if reading.s2 is not None else "—")
+        self.color_sensor_value.setText(
+            f"COL {reading.color}" if reading.color is not None else "COL —"
+        )
+        self._set_dot_style(self.left_sensor_dot, self._distance_to_color(reading.s1))
+        self._set_dot_style(self.right_sensor_dot, self._distance_to_color(reading.s2))
+        self._set_dot_style(self.color_sensor_dot, self._color_index_to_color(reading.color))
 
         if self.watchdog.halted:
             return
@@ -503,6 +543,35 @@ class MainWindow(QMainWindow):
             command = self.color_behavior.decide(reading)
         if command is not None:
             self._submit_command_task(command)
+
+    @staticmethod
+    def _set_dot_style(label: QLabel, color: str) -> None:
+        label.setStyleSheet(f"font-size: 24px; color: {color};")
+
+    @staticmethod
+    def _distance_to_color(value: int | None) -> str:
+        if value is None:
+            return "#7f8c8d"
+        if value in {0, 1}:
+            return "#c0392b" if value == 0 else "#27ae60"
+        if value <= _VOICE_OBSTACLE_DISTANCE_CM:
+            return "#c0392b"
+        if value <= 10:
+            return "#f39c12"
+        return "#27ae60"
+
+    @staticmethod
+    def _color_index_to_color(value: int | None) -> str:
+        color_map = {
+            1: "#e74c3c",
+            2: "#f39c12",
+            3: "#f1c40f",
+            4: "#2ecc71",
+            5: "#3498db",
+            6: "#8e44ad",
+            7: "#ffffff",
+        }
+        return color_map.get(value, "#7f8c8d")
 
     # ------------------------------------------------------------------ #
     # Speed
