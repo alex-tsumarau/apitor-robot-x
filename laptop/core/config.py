@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 log = logging.getLogger(__name__)
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.json"
+_GUESSED_SENSOR_BYTE_MAP = {"s1_index": 5, "s2_index": 6, "color_index": None}
 
 _DEFAULTS: dict = {
     "language": "de",
@@ -39,7 +40,7 @@ _DEFAULTS: dict = {
     "voice_default_turn_seconds": 0.6,
     "turn_friction_coeff": 1.0,
     "openai_model": "gpt-4o-mini",
-    "sensor_byte_map": {"s1_index": None, "s2_index": None, "color_index": None},
+    "sensor_byte_map": dict(_GUESSED_SENSOR_BYTE_MAP),
     "motor_profile": {
         "left_motor": 1,
         "right_motor": 2,
@@ -70,7 +71,7 @@ class AppConfig:
     openai_model: str = "gpt-4o-mini"
     openai_api_key: str | None = None
     sensor_byte_map: dict[str, int | None] = field(
-        default_factory=lambda: {"s1_index": None, "s2_index": None, "color_index": None}
+        default_factory=lambda: dict(_GUESSED_SENSOR_BYTE_MAP)
     )
     motor_profile: dict[str, int | bool] = field(
         default_factory=lambda: {
@@ -123,6 +124,12 @@ def load_config(path: str | Path | None = None) -> AppConfig:
             log.warning("Could not read %s (%s); using defaults.", config_path, exc)
     else:
         log.info("No config file at %s; using defaults.", config_path)
+
+    sensor_map = data.get("sensor_byte_map")
+    if isinstance(sensor_map, dict):
+        if sensor_map.get("s1_index") is None and sensor_map.get("s2_index") is None:
+            data["sensor_byte_map"] = {**sensor_map, **_GUESSED_SENSOR_BYTE_MAP}
+            log.info("Applied guessed sensor mapping: s1_index=5, s2_index=6.")
 
     data["openai_api_key"] = os.environ.get("OPENAI_API_KEY") or None
     data["config_path"] = config_path

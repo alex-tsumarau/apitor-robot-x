@@ -24,8 +24,8 @@
   "turn_friction_coeff": 1.0,
   "openai_model": "gpt-4o-mini",
   "sensor_byte_map": {
-    "s1_index": null,
-    "s2_index": null,
+    "s1_index": 5,
+    "s2_index": 6,
     "color_index": null
   },
   "motor_profile": {
