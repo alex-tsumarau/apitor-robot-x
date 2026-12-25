@@ -20,6 +20,7 @@
   },
   "sample_rate": 16000,
   "voice_default_seconds": 2.0,
+  "voice_default_turn_seconds": 0.6,
   "openai_model": "gpt-4o-mini",
   "sensor_byte_map": {
     "s1_index": null,

@@ -79,10 +79,14 @@ async def run_checks(window: MainWindow) -> None:
     defaulted = window._apply_voice_default_duration(
         MotionCommand(action=Action.FORWARD, source="voice", speed=6, seconds=None)
     )
+    turn_defaulted = window._apply_voice_default_duration(
+        MotionCommand(action=Action.RIGHT, source="voice", speed=6, seconds=None)
+    )
     print("EN:", cmd_en, "RU:", cmd_ru, "DE:", cmd_de, "STOP:", cmd_stop)
     print("SCRIPT:", script)
     print("COMPACT SCRIPT:", compact_script)
     print("VOICE DEFAULT DURATION:", defaulted)
+    print("VOICE TURN DEFAULT DURATION:", turn_defaulted)
     assert cmd_en is not None and cmd_en.action is Action.FORWARD
     assert cmd_ru is not None and cmd_ru.action is Action.FORWARD
     assert cmd_de is not None and cmd_de.action is Action.FORWARD
@@ -92,6 +96,7 @@ async def run_checks(window: MainWindow) -> None:
     assert script[1].action is Action.RIGHT and script[1].seconds == 2.0
     assert [cmd.action for cmd in compact_script] == [Action.FORWARD, Action.LEFT, Action.STOP]
     assert defaulted.seconds == window.config.voice_default_seconds
+    assert turn_defaulted.seconds == window.config.voice_default_turn_seconds
     assert window.interpreter.is_autonomous_request("Робот, объезжай препятствия")
 
     print("Testing sensor calibration helper...")

@@ -577,7 +577,9 @@ class MainWindow(QMainWindow):
             return command
         if command.seconds is not None:
             return command
-        if command.action in {Action.FORWARD, Action.BACKWARD, Action.LEFT, Action.RIGHT, Action.WAIT}:
+        if command.action in {Action.LEFT, Action.RIGHT}:
+            return replace(command, seconds=self.config.voice_default_turn_seconds)
+        if command.action in {Action.FORWARD, Action.BACKWARD, Action.WAIT}:
             return replace(command, seconds=self.config.voice_default_seconds)
         return command
 
