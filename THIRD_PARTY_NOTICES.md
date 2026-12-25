@@ -16,6 +16,7 @@ The project `LICENSE` file applies to this repository's original code only; the 
 | apitor-ble | `MIT` | https://github.com/kaxpur/apitor-ble |
 | openai | `Apache-2.0` | https://github.com/openai/openai-python |
 | python-dotenv | `BSD-3-Clause` | https://github.com/theskumar/python-dotenv |
+| pygame (including SDL components) | `LGPL-2.1-or-later` (pygame); bundled libraries retain their own licenses | https://www.pygame.org |
 
 ## Notes
 

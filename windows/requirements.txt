@@ -6,3 +6,4 @@ bleak>=0.22
 apitor-ble>=0.3.0
 openai>=1.0
 python-dotenv>=1.0
+pygame>=2.6.1,<3

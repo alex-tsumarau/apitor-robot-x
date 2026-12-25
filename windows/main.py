@@ -35,6 +35,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Run against a simulated robot link instead of real Bluetooth hardware.",
     )
     parser.add_argument(
+        "--smoke-check",
+        action="store_true",
+        help="Run the simulated startup/safety checks and exit (also works in packaged builds).",
+    )
+    parser.add_argument(
         "--start-mode",
         choices=sorted(_START_MODES),
         default="voice",
@@ -70,12 +75,21 @@ def main(argv: list[str] | None = None) -> int:
 
     window = MainWindow(
         config,
-        simulate=args.simulate,
-        start_mode=_START_MODES[args.start_mode],
+        simulate=args.simulate or args.smoke_check,
+        start_mode=OperatingMode.MANUAL if args.smoke_check else _START_MODES[args.start_mode],
     )
     window.show()
 
     with loop:
+        if args.smoke_check:
+            from tools_smoke_check import run_checks
+
+            try:
+                loop.run_until_complete(run_checks(window))
+            finally:
+                loop.run_until_complete(window.link.disconnect())
+                window.close()
+            return 0
         return loop.run_forever()
 
 

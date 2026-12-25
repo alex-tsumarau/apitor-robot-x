@@ -40,6 +40,7 @@ from behaviors.color_reaction import ColorReaction
 from behaviors.line_following import LineFollowing
 from behaviors.obstacle_avoidance import ObstacleAvoidance
 from core.config import AppConfig
+from core.gamepad import GamepadController
 from core.types import (
     MODE_REQUIRES_INTERNET,
     Action,
@@ -54,6 +55,7 @@ from robot.sensors import SensorHub
 from safety.watchdog import SafetyWatchdog
 from voice.commands import CommandInterpreter
 from voice.recognizer import VoiceRecognizer, load_model
+from ui.gamepad_dialog import GamepadDialog
 
 log = logging.getLogger(__name__)
 
@@ -158,6 +160,9 @@ _UI_LABELS: dict[str, dict[str, str]] = {
         "console_show": "Console ▸",
         "console_hide": "Console ▾",
         "mode_status": "Mode",
+        "gamepad": "Gamepad bindings",
+        "gamepad_enable": "Enable gamepad",
+        "gamepad_none": "No gamepad",
     },
     "de": {
         "window_title": "Robot X Studio",
@@ -208,6 +213,9 @@ _UI_LABELS: dict[str, dict[str, str]] = {
         "console_show": "Konsole ▸",
         "console_hide": "Konsole ▾",
         "mode_status": "Modus",
+        "gamepad": "Gamepad-Belegung",
+        "gamepad_enable": "Gamepad aktivieren",
+        "gamepad_none": "Kein Gamepad",
     },
     "ru": {
         "window_title": "Robot X Studio",
@@ -258,6 +266,9 @@ _UI_LABELS: dict[str, dict[str, str]] = {
         "console_show": "Консоль ▸",
         "console_hide": "Консоль ▾",
         "mode_status": "Режим",
+        "gamepad": "Настройка геймпада",
+        "gamepad_enable": "Включить геймпад",
+        "gamepad_none": "Нет геймпада",
     },
 }
 
@@ -344,6 +355,11 @@ class MainWindow(QMainWindow):
         self._voice_script_task: asyncio.Task | None = None
         self._held_key_action: Action | None = None
         self._held_key_task: asyncio.Task | None = None
+        self._held_gamepad_action: Action | None = None
+        self._held_gamepad_task: asyncio.Task | None = None
+        self._gamepad_dialog: GamepadDialog | None = None
+        self._application_active = True
+        self.gamepad = GamepadController(config.gamepad_bindings, config.max_speed, self)
         self._active_command: MotionCommand | None = None
         self._active_started_at: float | None = None
         self._active_duration_s: float | None = None
@@ -360,6 +376,12 @@ class MainWindow(QMainWindow):
         self.watchdog.on_change(self._refresh_safety_ui)
 
         self._build_ui()
+        self.gamepad.movement_changed.connect(self._on_gamepad_movement)
+        self.gamepad.action_requested.connect(self._on_gamepad_action)
+        self.gamepad.selected_changed.connect(self._on_gamepad_selected)
+        self.gamepad.bindings_changed.connect(self._save_gamepad_settings)
+        self.gamepad.error_changed.connect(self._on_gamepad_error)
+        self.gamepad.set_enabled(config.gamepad_enabled)
         app = QApplication.instance()
         if app is not None:
             app.installEventFilter(self)
@@ -438,6 +460,9 @@ class MainWindow(QMainWindow):
         self.manual_right_button.setText(self._t("manual_right"))
         self.manual_stop_button.setText(self._t("manual_stop"))
         self.keyboard_hint_label.setText(self._t("manual_hint"))
+        self.gamepad_button.setText(self._t("gamepad"))
+        self.gamepad_enabled_checkbox.setText(self._t("gamepad_enable"))
+        self._on_gamepad_selected(self.gamepad.selected)
         self.ai_instruction.setPlaceholderText(self._t("ai_placeholder"))
         self.ai_run_button.setText(self._t("ai_run"))
         self.resume_button.setText(self._t("resume"))
@@ -482,6 +507,7 @@ class MainWindow(QMainWindow):
         root.addWidget(self.voice_panel)
         self.manual_panel = self._build_manual_panel()
         root.addWidget(self.manual_panel)
+        root.addLayout(self._build_gamepad_panel())
         self.ai_panel = self._build_ai_panel()
         root.addWidget(self.ai_panel)
         self.console_panel = self._build_console_panel()
@@ -733,6 +759,19 @@ class MainWindow(QMainWindow):
         layout.addLayout(row)
         return box
 
+    def _build_gamepad_panel(self) -> QHBoxLayout:
+        row = QHBoxLayout()
+        self.gamepad_enabled_checkbox = QCheckBox(self._t("gamepad_enable"))
+        self.gamepad_enabled_checkbox.setChecked(self.config.gamepad_enabled)
+        self.gamepad_enabled_checkbox.toggled.connect(self._on_gamepad_enabled)
+        row.addWidget(self.gamepad_enabled_checkbox)
+        self.gamepad_status_label = QLabel(self._t("gamepad_none"))
+        row.addWidget(self.gamepad_status_label, 1)
+        self.gamepad_button = QPushButton(self._t("gamepad"))
+        self.gamepad_button.clicked.connect(self._open_gamepad_bindings)
+        row.addWidget(self.gamepad_button)
+        return row
+
     def _build_safety_panel(self) -> QHBoxLayout:
         layout = QHBoxLayout()
         self.resume_button = QPushButton(self._t("resume"))
@@ -783,6 +822,7 @@ class MainWindow(QMainWindow):
         self.ai_panel.setVisible(mode == OperatingMode.AI_PROGRAMMING)
         if not manual_allowed:
             self._stop_keyboard_hold(send_stop=True)
+        self.gamepad.set_motion_allowed(manual_allowed)
 
         if mode in _VOICE_ACTIVE_MODES:
             asyncio.ensure_future(self._ensure_recognizer_running())
@@ -1038,6 +1078,8 @@ class MainWindow(QMainWindow):
         return command
 
     async def _submit_command(self, command: MotionCommand) -> bool:
+        if command.source != "gamepad" and self._held_gamepad_action is not None:
+            self.gamepad.interrupt()
         mapped = self._map_command_for_drive_orientation(command)
         if mapped.action is not command.action:
             self._append_console(
@@ -1366,6 +1408,7 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ #
     def _on_emergency_clicked(self) -> None:
         self._append_console("CMD emergency-stop")
+        self.gamepad.interrupt()
         asyncio.ensure_future(self.watchdog.emergency_stop())
 
     def _on_resume_clicked(self) -> None:
@@ -1376,6 +1419,8 @@ class MainWindow(QMainWindow):
             self._append_console("CMD resume ok")
 
     def _refresh_safety_ui(self) -> None:
+        if self.watchdog.halted:
+            self.gamepad.interrupt()
         if self.watchdog.emergency:
             self.statusBar().showMessage("EMERGENCY STOP engaged. Press Resume to continue.")
         elif self.watchdog.needs_resume:
@@ -1429,6 +1474,11 @@ class MainWindow(QMainWindow):
         return False
 
     def eventFilter(self, watched: object, event: QEvent) -> bool:  # noqa: N802 - Qt override signature
+        if event.type() in {QEvent.Type.ApplicationDeactivate, QEvent.Type.ApplicationActivate}:
+            self._application_active = event.type() == QEvent.Type.ApplicationActivate
+            self.gamepad.set_suspended(not self._application_active or self._gamepad_dialog is not None)
+        if self._gamepad_dialog is not None:
+            return super().eventFilter(watched, event)
         # Capture driving keys before focused widgets (spinboxes/inputs) consume
         # them for value navigation in MANUAL mode.
         if event.type() == QEvent.Type.KeyPress and isinstance(event, QKeyEvent):
@@ -1453,6 +1503,7 @@ class MainWindow(QMainWindow):
     # Shutdown
     # ------------------------------------------------------------------ #
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt override signature
+        self.gamepad.close()
         self._stop_keyboard_hold(send_stop=False)
         self._stop_recognizer()
         app = QApplication.instance()
@@ -1461,3 +1512,96 @@ class MainWindow(QMainWindow):
         if self.link.is_connected:
             asyncio.ensure_future(self.link.disconnect())
         super().closeEvent(event)
+
+    # ------------------------------------------------------------------ #
+    # Gamepad
+    # ------------------------------------------------------------------ #
+    def _on_gamepad_selected(self, device) -> None:
+        self.gamepad_status_label.setText(device.name if device else self._t("gamepad_none"))
+        self.gamepad_status_label.setToolTip(device.guid if device else "")
+
+    def _on_gamepad_error(self, error: str) -> None:
+        if error:
+            self.gamepad_status_label.setText(f"Gamepad error: {error}")
+            self._append_console(f"Gamepad error: {error}")
+        else:
+            self._on_gamepad_selected(self.gamepad.selected)
+
+    def _on_gamepad_enabled(self, enabled: bool) -> None:
+        self.gamepad.set_enabled(enabled)
+        self.config.gamepad_enabled = enabled
+        self._save_gamepad_settings()
+
+    def _save_gamepad_settings(self) -> None:
+        self.config.gamepad_bindings = self.gamepad.bindings
+        try:
+            self.config.save()
+            if self._gamepad_dialog:
+                self._gamepad_dialog.status_label.setText(self._gamepad_dialog.labels["saved"])
+        except OSError as exc:
+            self.statusBar().showMessage(f"Could not save gamepad settings: {exc}")
+            if self._gamepad_dialog:
+                self._gamepad_dialog.status_label.setText(
+                    f"{self._gamepad_dialog.labels['save_error']}: {exc}"
+                )
+
+    def _open_gamepad_bindings(self) -> None:
+        if self._gamepad_dialog is not None:
+            self._gamepad_dialog.raise_()
+            return
+        self._stop_keyboard_hold(send_stop=True)
+        self.gamepad.set_suspended(True)
+        self._gamepad_dialog = GamepadDialog(self.gamepad, self.ui_language, self)
+        self._gamepad_dialog.finished.connect(self._close_gamepad_bindings)
+        self._gamepad_dialog.show()
+
+    def _close_gamepad_bindings(self, _result: int) -> None:
+        dialog = self._gamepad_dialog
+        self._gamepad_dialog = None
+        if dialog is not None:
+            dialog.deleteLater()
+        self.gamepad.set_suspended(not self._application_active)
+
+    def _on_gamepad_action(self, action: str) -> None:
+        if action == "stop":
+            self._stop_keyboard_hold(send_stop=False)
+            for task in (self._voice_script_task, self._ai_task):
+                if task is not None and not task.done():
+                    task.cancel()
+            self._submit_command_task(MotionCommand(action=Action.STOP, source="gamepad"))
+        elif action == "speed_up":
+            self.speed_slider.setValue(self.speed + 1)
+        elif action == "speed_down":
+            self.speed_slider.setValue(self.speed - 1)
+        elif action.startswith("speed:"):
+            self.speed_slider.setValue(int(action.split(":", 1)[1]))
+
+    def _on_gamepad_movement(self, action: str | None) -> None:
+        previous = self._held_gamepad_action
+        self._held_gamepad_action = Action(action) if action else None
+        if self._held_gamepad_task is not None:
+            self._held_gamepad_task.cancel()
+            self._held_gamepad_task = None
+        if action is not None:
+            self._stop_keyboard_hold(send_stop=False)
+            if self._voice_script_task is not None and not self._voice_script_task.done():
+                self._voice_script_task.cancel()
+            self._held_gamepad_task = asyncio.ensure_future(self._gamepad_hold_loop(Action(action)))
+        elif previous is not None:
+            self._submit_command_task(MotionCommand(action=Action.STOP, source="gamepad"))
+
+    async def _gamepad_hold_loop(self, action: Action) -> None:
+        try:
+            while self._held_gamepad_action is action:
+                if self.watchdog.halted or self.gamepad.suspended:
+                    self.gamepad.interrupt()
+                    return
+                await self._submit_command(
+                    MotionCommand(action=action, source="gamepad", speed=self.speed)
+                )
+                await asyncio.sleep(max(0.1, self.config.command_min_interval_s + 0.05))
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:
+            self.gamepad.interrupt()
+            self._on_gamepad_error(str(exc))

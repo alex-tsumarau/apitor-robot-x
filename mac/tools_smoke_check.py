@@ -14,6 +14,9 @@ from ui.dashboard import MainWindow
 
 
 async def run_checks(window: MainWindow) -> None:
+    print("Checking the gamepad input backend...")
+    window.gamepad.poll()
+    assert not window.gamepad._error, window.gamepad._error
     print("Connecting to simulated robot...")
     await window.link.connect()
     await asyncio.sleep(0.1)
