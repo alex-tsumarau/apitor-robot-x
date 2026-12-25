@@ -1,0 +1,681 @@
+"""Main application window for Robot X Studio.
+
+Wires together the robot link, safety watchdog, voice recognizer, AI planner,
+and autonomous behaviors behind the dashboard UI described in the design doc:
+connection status, live S1/S2/color sensor readouts, an operating-mode
+selector, a motor speed slider, and a prominent EMERGENCY STOP button.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import replace
+from datetime import datetime
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QKeyEvent
+from PySide6.QtWidgets import (
+    QComboBox,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QPushButton,
+    QSlider,
+    QStatusBar,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ai.planner import AIPlanner, AIPlannerUnavailable
+from behaviors.color_reaction import ColorReaction
+from behaviors.line_following import LineFollowing
+from behaviors.obstacle_avoidance import ObstacleAvoidance
+from core.config import AppConfig
+from core.types import (
+    MODE_REQUIRES_INTERNET,
+    Action,
+    ConnectionState,
+    MotionCommand,
+    OperatingMode,
+    SensorReading,
+)
+from robot.bluetooth import RobotLink, RobotLinkBase, SimulatedRobotLink
+from robot.motors import MotorController
+from robot.sensors import SensorHub
+from safety.watchdog import SafetyWatchdog
+from voice.commands import CommandInterpreter
+from voice.recognizer import VoiceRecognizer, load_model
+
+log = logging.getLogger(__name__)
+
+_MODE_LABELS: dict[OperatingMode, str] = {
+    OperatingMode.VOICE: "Voice control",
+    OperatingMode.AUTONOMOUS: "Autonomous driving",
+    OperatingMode.LINE_FOLLOWING: "Line following",
+    OperatingMode.COLOR_REACTION: "Color reaction",
+    OperatingMode.AI_PROGRAMMING: "AI programming",
+    OperatingMode.MANUAL: "Manual",
+}
+
+_STATE_LABELS: dict[ConnectionState, str] = {
+    ConnectionState.DISCONNECTED: "Disconnected",
+    ConnectionState.SCANNING: "Scanning…",
+    ConnectionState.CONNECTING: "Connecting…",
+    ConnectionState.CONNECTED: "Connected",
+    ConnectionState.ERROR: "Error",
+}
+
+# Modes where a spoken "stop" should still preempt whatever is running, even
+# though full directional voice control only applies in VOICE mode itself.
+_VOICE_ACTIVE_MODES = {
+    OperatingMode.VOICE,
+    OperatingMode.AUTONOMOUS,
+    OperatingMode.LINE_FOLLOWING,
+    OperatingMode.COLOR_REACTION,
+}
+
+# Modes driven by a reactive sensor->command loop rather than voice/manual/AI.
+_BEHAVIOR_MODES = {
+    OperatingMode.AUTONOMOUS,
+    OperatingMode.LINE_FOLLOWING,
+    OperatingMode.COLOR_REACTION,
+}
+
+_KEYBOARD_ACTIONS: dict[int, Action] = {
+    Qt.Key.Key_W: Action.FORWARD,
+    Qt.Key.Key_Up: Action.FORWARD,
+    Qt.Key.Key_S: Action.BACKWARD,
+    Qt.Key.Key_Down: Action.BACKWARD,
+    Qt.Key.Key_A: Action.LEFT,
+    Qt.Key.Key_Left: Action.LEFT,
+    Qt.Key.Key_D: Action.RIGHT,
+    Qt.Key.Key_Right: Action.RIGHT,
+}
+
+_STOP_KEYS: set[int] = {Qt.Key.Key_Space, Qt.Key.Key_Escape}
+
+
+class MainWindow(QMainWindow):
+    def __init__(
+        self,
+        config: AppConfig,
+        simulate: bool = False,
+        start_mode: OperatingMode = OperatingMode.VOICE,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.config = config
+        self.simulate = simulate
+        self.mode = start_mode
+
+        self.link: RobotLinkBase = (
+            SimulatedRobotLink(config.robot_product)
+            if simulate
+            else RobotLink(config.robot_product, config.robot_name_filter)
+        )
+        self.motors = MotorController(
+            self.link,
+            config.robot_product,
+            config.motor_profile,
+        )
+        self.sensors = SensorHub(config.sensor_byte_map)
+        self.watchdog = SafetyWatchdog(
+            self.motors,
+            self.link,
+            max_speed=config.max_speed,
+            max_move_seconds=config.max_move_seconds,
+            min_interval_s=config.command_min_interval_s,
+        )
+        self.interpreter = CommandInterpreter(default_speed=config.default_speed)
+        self.planner = AIPlanner(
+            config.openai_api_key,
+            model=config.openai_model,
+            max_speed=config.max_speed,
+            max_seconds=config.max_move_seconds,
+        )
+        self.obstacle_behavior = ObstacleAvoidance(speed=config.default_speed)
+        self.line_behavior = LineFollowing(speed=config.default_speed)
+        self.color_behavior = ColorReaction()
+
+        self.recognizer: VoiceRecognizer | None = None
+        self._recognizer_language: str | None = None
+        self._ai_task: asyncio.Task | None = None
+        self._voice_script_task: asyncio.Task | None = None
+        self.speed = config.default_speed
+        self.invert_drive = bool(config.invert_drive)
+
+        self.link.on_state_change(self._on_link_state)
+        self.link.on_io_event(self._on_link_io)
+        self.link.on_raw_sensor(lambda raw, low_power: self.sensors.feed(raw, low_power))
+        self.sensors.on_reading(self._on_sensor_reading)
+        self.watchdog.on_change(self._refresh_safety_ui)
+
+        self._build_ui()
+        self._append_console(
+            f"Startup ({'simulation' if self.simulate else 'bluetooth'}) "
+            f"mode={_MODE_LABELS[start_mode]}"
+        )
+
+        self._poll_timer = QTimer(self)
+        self._poll_timer.setInterval(100)
+        self._poll_timer.timeout.connect(self._poll_recognizer)
+        self._poll_timer.start()
+
+        self.set_mode(start_mode)
+        self._refresh_safety_ui()
+        self._on_link_state(self.link.state, None)
+
+    # ------------------------------------------------------------------ #
+    # UI construction
+    # ------------------------------------------------------------------ #
+    def _build_ui(self) -> None:
+        self.setWindowTitle("Robot X Studio")
+        self.resize(480, 640)
+
+        central = QWidget(self)
+        self.setCentralWidget(central)
+        root = QVBoxLayout(central)
+
+        root.addLayout(self._build_header())
+        root.addWidget(self._build_sensor_panel())
+        root.addWidget(self._build_mode_panel())
+        root.addWidget(self._build_speed_panel())
+        root.addWidget(self._build_voice_panel())
+        self.manual_panel = self._build_manual_panel()
+        root.addWidget(self.manual_panel)
+        self.ai_panel = self._build_ai_panel()
+        root.addWidget(self.ai_panel)
+        self.console_panel = self._build_console_panel()
+        root.addWidget(self.console_panel, stretch=1)
+        root.addLayout(self._build_safety_panel())
+
+        self.setStatusBar(QStatusBar(self))
+        self.statusBar().showMessage("Ready.")
+
+    def _build_header(self) -> QHBoxLayout:
+        layout = QHBoxLayout()
+        title = QLabel("<b>Robot X Studio</b>")
+        title.setStyleSheet("font-size: 18px;")
+        layout.addWidget(title)
+        layout.addStretch(1)
+        self.status_label = QLabel(_STATE_LABELS[self.link.state])
+        layout.addWidget(self.status_label)
+        self.connect_button = QPushButton("Connect")
+        self.connect_button.clicked.connect(self._on_connect_clicked)
+        layout.addWidget(self.connect_button)
+        return layout
+
+    def _build_sensor_panel(self) -> QGroupBox:
+        box = QGroupBox("Sensors")
+        layout = QHBoxLayout(box)
+        self.s1_label = QLabel("S1 — Left\n—")
+        self.s2_label = QLabel("S2 — Right\n—")
+        self.color_label = QLabel("Color\n—")
+        for lbl in (self.s1_label, self.s2_label, self.color_label):
+            lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            layout.addWidget(lbl)
+        return box
+
+    def _build_mode_panel(self) -> QGroupBox:
+        box = QGroupBox("Operating mode")
+        layout = QVBoxLayout(box)
+        row = QHBoxLayout()
+        self.mode_combo = QComboBox()
+        for mode in OperatingMode:
+            self.mode_combo.addItem(_MODE_LABELS[mode], mode)
+        self.mode_combo.currentIndexChanged.connect(self._on_mode_combo_changed)
+        row.addWidget(self.mode_combo)
+        self.mode_hint_label = QLabel("Offline")
+        row.addWidget(self.mode_hint_label)
+        layout.addLayout(row)
+        return box
+
+    def _build_speed_panel(self) -> QGroupBox:
+        box = QGroupBox("Motor speed")
+        layout = QHBoxLayout(box)
+        self.speed_slider = QSlider(Qt.Orientation.Horizontal)
+        self.speed_slider.setMinimum(0)
+        self.speed_slider.setMaximum(self.config.max_speed)
+        self.speed_slider.setValue(self.speed)
+        self.speed_slider.valueChanged.connect(self._on_speed_changed)
+        layout.addWidget(self.speed_slider)
+        self.speed_label = QLabel(f"{self.speed} / {self.config.max_speed}")
+        layout.addWidget(self.speed_label)
+        self.invert_button = QPushButton()
+        self.invert_button.setCheckable(True)
+        self.invert_button.setChecked(self.invert_drive)
+        self.invert_button.toggled.connect(self._on_invert_toggled)
+        self._sync_invert_button_label()
+        layout.addWidget(self.invert_button)
+        return box
+
+    def _build_voice_panel(self) -> QGroupBox:
+        box = QGroupBox("Voice control")
+        layout = QVBoxLayout(box)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Language:"))
+        self.lang_combo = QComboBox()
+        for lang in self.config.available_languages:
+            self.lang_combo.addItem(lang.upper(), lang)
+        idx = self.lang_combo.findData(self.config.language)
+        if idx >= 0:
+            self.lang_combo.setCurrentIndex(idx)
+        self.lang_combo.currentIndexChanged.connect(self._on_language_changed)
+        row.addWidget(self.lang_combo)
+        self.listening_label = QLabel("Not listening")
+        row.addWidget(self.listening_label)
+        layout.addLayout(row)
+        self.recognized_label = QLabel("«…»")
+        self.recognized_label.setWordWrap(True)
+        layout.addWidget(self.recognized_label)
+        return box
+
+    def _build_manual_panel(self) -> QGroupBox:
+        box = QGroupBox("Manual control")
+        grid = QGridLayout(box)
+        forward = QPushButton("▲ Forward")
+        backward = QPushButton("▼ Backward")
+        left = QPushButton("◀ Left")
+        right = QPushButton("▶ Right")
+        stop = QPushButton("STOP")
+        forward.clicked.connect(lambda: self._submit_manual(Action.FORWARD))
+        backward.clicked.connect(lambda: self._submit_manual(Action.BACKWARD))
+        left.clicked.connect(lambda: self._submit_manual(Action.LEFT))
+        right.clicked.connect(lambda: self._submit_manual(Action.RIGHT))
+        stop.clicked.connect(lambda: self._submit_manual(Action.STOP))
+        grid.addWidget(forward, 0, 1)
+        grid.addWidget(left, 1, 0)
+        grid.addWidget(stop, 1, 1)
+        grid.addWidget(right, 1, 2)
+        grid.addWidget(backward, 2, 1)
+        return box
+
+    def _build_ai_panel(self) -> QGroupBox:
+        box = QGroupBox("AI programming (requires internet)")
+        layout = QVBoxLayout(box)
+        self.ai_instruction = QLineEdit()
+        self.ai_instruction.setPlaceholderText(
+            "e.g. 'drive forward for two seconds, then turn right'"
+        )
+        layout.addWidget(self.ai_instruction)
+        row = QHBoxLayout()
+        self.ai_run_button = QPushButton("Run")
+        self.ai_run_button.clicked.connect(self._on_ai_run_clicked)
+        row.addWidget(self.ai_run_button)
+        self.ai_status_label = QLabel("")
+        row.addWidget(self.ai_status_label)
+        layout.addLayout(row)
+        return box
+
+    def _build_safety_panel(self) -> QHBoxLayout:
+        layout = QHBoxLayout()
+        self.resume_button = QPushButton("Resume")
+        self.resume_button.clicked.connect(self._on_resume_clicked)
+        layout.addWidget(self.resume_button)
+        self.emergency_button = QPushButton("EMERGENCY STOP")
+        self.emergency_button.setStyleSheet(
+            "background-color: #c0392b; color: white; font-weight: bold; padding: 12px;"
+        )
+        self.emergency_button.clicked.connect(self._on_emergency_clicked)
+        layout.addWidget(self.emergency_button, stretch=1)
+        return layout
+
+    def _build_console_panel(self) -> QGroupBox:
+        box = QGroupBox("Developer console")
+        layout = QVBoxLayout(box)
+        self.dev_console = QTextEdit()
+        self.dev_console.setReadOnly(True)
+        self.dev_console.setPlaceholderText("Connection, TX/RX, and command events will appear here.")
+        self.dev_console.document().setMaximumBlockCount(400)
+        layout.addWidget(self.dev_console)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        clear_button = QPushButton("Clear")
+        clear_button.clicked.connect(self.dev_console.clear)
+        row.addWidget(clear_button)
+        layout.addLayout(row)
+        return box
+
+    # ------------------------------------------------------------------ #
+    # Mode switching
+    # ------------------------------------------------------------------ #
+    def set_mode(self, mode: OperatingMode) -> None:
+        self.mode = mode
+        idx = self.mode_combo.findData(mode)
+        if idx >= 0 and self.mode_combo.currentIndex() != idx:
+            self.mode_combo.blockSignals(True)
+            self.mode_combo.setCurrentIndex(idx)
+            self.mode_combo.blockSignals(False)
+
+        needs_internet = MODE_REQUIRES_INTERNET[mode]
+        self.mode_hint_label.setText("Requires internet" if needs_internet else "Offline")
+        self.manual_panel.setVisible(mode == OperatingMode.MANUAL)
+        self.ai_panel.setVisible(mode == OperatingMode.AI_PROGRAMMING)
+
+        if mode in _VOICE_ACTIVE_MODES:
+            asyncio.ensure_future(self._ensure_recognizer_running())
+        else:
+            self._stop_recognizer()
+
+        self.statusBar().showMessage(f"Mode: {_MODE_LABELS[mode]}")
+
+    def _on_mode_combo_changed(self, _index: int) -> None:
+        mode = self.mode_combo.currentData()
+        if mode is not None and mode != self.mode:
+            self.set_mode(mode)
+
+    # ------------------------------------------------------------------ #
+    # Connection handling
+    # ------------------------------------------------------------------ #
+    def _on_connect_clicked(self) -> None:
+        if self.link.is_connected:
+            asyncio.ensure_future(self._disconnect())
+        else:
+            asyncio.ensure_future(self._connect())
+
+    async def _connect(self) -> None:
+        try:
+            await self.link.connect(timeout=self.config.scan_timeout_s)
+        except Exception as exc:  # noqa: BLE001 - surfaced via status label already
+            log.exception("Connection failed")
+            self.statusBar().showMessage(f"Connection failed: {exc}")
+
+    async def _disconnect(self) -> None:
+        await self.link.disconnect()
+
+    def _on_link_state(self, state: ConnectionState, detail: str | None) -> None:
+        self.status_label.setText(_STATE_LABELS[state] + (f" ({detail})" if detail else ""))
+        self.connect_button.setText("Disconnect" if state == ConnectionState.CONNECTED else "Connect")
+        self.connect_button.setEnabled(state not in (ConnectionState.SCANNING, ConnectionState.CONNECTING))
+        if state is ConnectionState.CONNECTED:
+            self._append_console(
+                "State: CONNECTED "
+                f"device={self.link.device_name or 'unknown'} "
+                f"address={self.link.device_address or 'unknown'}"
+            )
+        elif state is ConnectionState.DISCONNECTED:
+            self._append_console("State: DISCONNECTED")
+        elif state is ConnectionState.ERROR:
+            self._append_console(f"State: ERROR detail={detail or 'unknown'}")
+        else:
+            self._append_console(f"State: {state.value.upper()}")
+        self._refresh_safety_ui()
+
+    # ------------------------------------------------------------------ #
+    # Sensors
+    # ------------------------------------------------------------------ #
+    def _on_sensor_reading(self, reading: SensorReading) -> None:
+        self.s1_label.setText(f"S1 — Left\n{reading.s1 if reading.s1 is not None else '—'}")
+        self.s2_label.setText(f"S2 — Right\n{reading.s2 if reading.s2 is not None else '—'}")
+        self.color_label.setText(f"Color\n{reading.color if reading.color is not None else '—'}")
+
+        if self.watchdog.halted:
+            return
+        command: MotionCommand | None = None
+        if self.mode == OperatingMode.AUTONOMOUS:
+            command = self.obstacle_behavior.decide(reading)
+        elif self.mode == OperatingMode.LINE_FOLLOWING:
+            command = self.line_behavior.decide(reading)
+        elif self.mode == OperatingMode.COLOR_REACTION:
+            command = self.color_behavior.decide(reading)
+        if command is not None:
+            self._submit_command_task(command)
+
+    # ------------------------------------------------------------------ #
+    # Speed
+    # ------------------------------------------------------------------ #
+    def _on_speed_changed(self, value: int) -> None:
+        self.speed = value
+        self.speed_label.setText(f"{value} / {self.config.max_speed}")
+        self.interpreter.default_speed = value
+        self.obstacle_behavior.speed = value
+        self.line_behavior.speed = value
+
+    def _on_invert_toggled(self, checked: bool) -> None:
+        self.invert_drive = checked
+        self._sync_invert_button_label()
+        self.config.invert_drive = checked
+        self._append_console(f"Drive direction inversion={'ON' if checked else 'OFF'}")
+        try:
+            self.config.save()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Failed to persist config: %s", exc)
+
+    def _sync_invert_button_label(self) -> None:
+        self.invert_button.setText("Invert F/B: ON" if self.invert_drive else "Invert F/B: OFF")
+
+    def _map_command_for_drive_orientation(self, command: MotionCommand) -> MotionCommand:
+        if not self.invert_drive:
+            return command
+        if command.action is Action.FORWARD:
+            return replace(command, action=Action.BACKWARD)
+        if command.action is Action.BACKWARD:
+            return replace(command, action=Action.FORWARD)
+        return command
+
+    async def _submit_command(self, command: MotionCommand) -> bool:
+        mapped = self._map_command_for_drive_orientation(command)
+        if mapped.action is not command.action:
+            self._append_console(
+                f"CMD remap source={command.source} {command.action.value}->{mapped.action.value}"
+            )
+        return await self.watchdog.submit(mapped)
+
+    def _submit_command_task(self, command: MotionCommand) -> None:
+        asyncio.ensure_future(self._submit_command(command))
+
+    # ------------------------------------------------------------------ #
+    # Manual mode
+    # ------------------------------------------------------------------ #
+    def _submit_manual(self, action: Action) -> None:
+        self._append_console(f"CMD manual action={action.value} speed={self.speed}")
+        command = MotionCommand(action=action, source="manual", speed=self.speed)
+        self._submit_command_task(command)
+
+    # ------------------------------------------------------------------ #
+    # Voice
+    # ------------------------------------------------------------------ #
+    def _on_language_changed(self, _index: int) -> None:
+        self.config.language = self.lang_combo.currentData()
+        if self.mode in _VOICE_ACTIVE_MODES:
+            asyncio.ensure_future(self._ensure_recognizer_running())
+
+    async def _ensure_recognizer_running(self) -> None:
+        language = self.config.language
+        if self.recognizer is not None and self._recognizer_language == language:
+            self.recognizer.start()
+            return
+        self.listening_label.setText("Loading model…")
+        try:
+            model_path = str(self.config.vosk_model_path(language))
+            model = await asyncio.to_thread(load_model, model_path)
+        except Exception as exc:  # noqa: BLE001 - shown to the user, app keeps running
+            log.exception("Failed to load Vosk model for %s", language)
+            self.listening_label.setText(f"Voice error: {exc}")
+            return
+
+        if self.recognizer is not None:
+            self.recognizer.stop()
+        self.recognizer = VoiceRecognizer(model, self.config.sample_rate, parent=self)
+        self.recognizer.partial_result.connect(self._on_voice_partial)
+        self.recognizer.final_result.connect(self._on_voice_final)
+        self.recognizer.error.connect(self._on_voice_error)
+        self.recognizer.listening_changed.connect(self._on_listening_changed)
+        self._recognizer_language = language
+        self.recognizer.start()
+
+    def _stop_recognizer(self) -> None:
+        if self.recognizer is not None:
+            self.recognizer.stop()
+
+    def _poll_recognizer(self) -> None:
+        if self.recognizer is not None:
+            self.recognizer.poll()
+
+    def _on_voice_partial(self, text: str) -> None:
+        self.recognized_label.setText(f"«{text}…»")
+
+    def _on_voice_final(self, text: str) -> None:
+        self.recognized_label.setText(f"«{text}»")
+        self._append_console(f'VOICE "{text}"')
+        script = self.interpreter.parse_script(text, source="voice")
+        command = script[0] if len(script) == 1 else None
+        if self.mode == OperatingMode.VOICE:
+            if self.interpreter.is_autonomous_request(text):
+                self._append_console("CMD voice mode-switch=autonomous")
+                self.set_mode(OperatingMode.AUTONOMOUS)
+                return
+            if len(script) > 1:
+                self._append_console(f"CMD voice-script steps={len(script)}")
+                if self._voice_script_task is not None and not self._voice_script_task.done():
+                    self._voice_script_task.cancel()
+                self._voice_script_task = asyncio.ensure_future(self._run_voice_script(script))
+                return
+            if command is not None:
+                self._append_console(
+                    f"CMD voice action={command.action.value} speed={command.speed} "
+                    f"seconds={command.seconds}"
+                )
+                self._submit_command_task(command)
+        elif command is not None and command.action is Action.STOP:
+            # Hands-free safety net: a spoken "stop" preempts autonomous/
+            # line-following/color-reaction behaviors even outside Voice mode.
+            self._append_console("CMD voice action=stop (preempt)")
+            self._submit_command_task(command)
+
+    async def _run_voice_script(self, commands: list[MotionCommand]) -> None:
+        for index, command in enumerate(commands, start=1):
+            if self.watchdog.halted:
+                self._append_console("CMD voice-script halted by safety watchdog")
+                return
+            self._append_console(
+                f"CMD voice-script step={index}/{len(commands)} action={command.action.value} "
+                f"speed={command.speed} seconds={command.seconds}"
+            )
+            await self._submit_command(command)
+            if command.action is Action.STOP:
+                return
+            if command.action is Action.WAIT:
+                await asyncio.sleep(command.seconds if command.seconds is not None else 1.0)
+                continue
+            await asyncio.sleep(command.seconds if command.seconds is not None else 1.0)
+
+    def _on_voice_error(self, message: str) -> None:
+        self.listening_label.setText(f"Voice error: {message}")
+
+    def _on_listening_changed(self, listening: bool) -> None:
+        self.listening_label.setText("Listening…" if listening else "Not listening")
+
+    # ------------------------------------------------------------------ #
+    # AI programming
+    # ------------------------------------------------------------------ #
+    def _on_ai_run_clicked(self) -> None:
+        instruction = self.ai_instruction.text().strip()
+        if not instruction:
+            return
+        if self._ai_task is not None and not self._ai_task.done():
+            return
+        self._ai_task = asyncio.ensure_future(self._run_ai_plan(instruction))
+
+    async def _run_ai_plan(self, instruction: str) -> None:
+        self.ai_status_label.setText("Thinking…")
+        self.ai_run_button.setEnabled(False)
+        try:
+            plan = await self.planner.plan(instruction)
+        except AIPlannerUnavailable as exc:
+            self.ai_status_label.setText(str(exc))
+            return
+        except Exception as exc:  # noqa: BLE001 - network/API errors shown, not fatal
+            log.exception("AI planning failed")
+            self.ai_status_label.setText(f"Error: {exc}")
+            return
+        finally:
+            self.ai_run_button.setEnabled(True)
+
+        if not plan:
+            self.ai_status_label.setText("No valid actions were produced.")
+            return
+
+        self.ai_status_label.setText(f"Running {len(plan)} step(s)…")
+        for index, command in enumerate(plan, start=1):
+            if self.watchdog.halted:
+                self.ai_status_label.setText("Stopped (safety watchdog halted).")
+                return
+            self._append_console(
+                f"CMD ai step={index}/{len(plan)} action={command.action.value} "
+                f"speed={command.speed} seconds={command.seconds}"
+            )
+            await self._submit_command(command)
+            self.ai_status_label.setText(f"Step {index}/{len(plan)}: {command.action.value}")
+            if command.seconds:
+                await asyncio.sleep(command.seconds)
+        self.ai_status_label.setText("Done.")
+
+    # ------------------------------------------------------------------ #
+    # Safety
+    # ------------------------------------------------------------------ #
+    def _on_emergency_clicked(self) -> None:
+        self._append_console("CMD emergency-stop")
+        asyncio.ensure_future(self.watchdog.emergency_stop())
+
+    def _on_resume_clicked(self) -> None:
+        if not self.watchdog.resume():
+            self.statusBar().showMessage("Cannot resume: robot is not connected.")
+            self._append_console("CMD resume failed (not connected)")
+        else:
+            self._append_console("CMD resume ok")
+
+    def _refresh_safety_ui(self) -> None:
+        if self.watchdog.emergency:
+            self.statusBar().showMessage("EMERGENCY STOP engaged. Press Resume to continue.")
+        elif self.watchdog.needs_resume:
+            self.statusBar().showMessage("Link was lost. Reconnect, then press Resume.")
+        self.resume_button.setEnabled(self.watchdog.halted and self.link.is_connected)
+
+    def _on_link_io(self, message: str) -> None:
+        self._append_console(message)
+
+    def _append_console(self, message: str) -> None:
+        timestamp = datetime.now().strftime("%H:%M:%S")
+        self.dev_console.append(f"[{timestamp}] {message}")
+
+    # ------------------------------------------------------------------ #
+    # Keyboard shortcuts
+    # ------------------------------------------------------------------ #
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 - Qt override signature
+        # Don't interpret typing in text fields as robot control.
+        if isinstance(self.focusWidget(), (QLineEdit, QTextEdit)):
+            super().keyPressEvent(event)
+            return
+
+        key = event.key()
+        if key in _STOP_KEYS:
+            self._submit_command_task(
+                MotionCommand(action=Action.STOP, source="keyboard", speed=self.speed)
+            )
+            event.accept()
+            return
+
+        if self.mode is OperatingMode.MANUAL:
+            action = _KEYBOARD_ACTIONS.get(key)
+            if action is not None:
+                self._submit_command_task(
+                    MotionCommand(action=action, source="keyboard", speed=self.speed)
+                )
+                event.accept()
+                return
+
+        super().keyPressEvent(event)
+
+    # ------------------------------------------------------------------ #
+    # Shutdown
+    # ------------------------------------------------------------------ #
+    def closeEvent(self, event) -> None:  # noqa: N802 - Qt override signature
+        self._stop_recognizer()
+        if self.link.is_connected:
+            asyncio.ensure_future(self.link.disconnect())
+        super().closeEvent(event)

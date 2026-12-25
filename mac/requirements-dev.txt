@@ -1,0 +1,4 @@
+# Extra tools only needed for running the test suite / development.
+-r requirements.txt
+pytest>=8.0
+pytest-asyncio>=0.23
