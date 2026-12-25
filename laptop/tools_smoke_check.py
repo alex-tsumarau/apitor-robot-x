@@ -77,6 +77,8 @@ async def run_checks(window: MainWindow) -> None:
     print("Testing voice command interpreter (offline, no mic)...")
     cmd_en = window.interpreter.parse("robot go forward")
     cmd_ru = window.interpreter.parse("вперед")
+    cmd_ru_asr_variant = window.interpreter.parse("перед")
+    cmd_ru_translit_variant = window.interpreter.parse("pered")
     cmd_de = window.interpreter.parse("vorwärts")
     cmd_stop = window.interpreter.parse("please stop now")
     script = window.interpreter.parse_script("forward 2 sec then right 2 sec")
@@ -90,13 +92,28 @@ async def run_checks(window: MainWindow) -> None:
     turn_defaulted = window._apply_voice_default_duration(
         MotionCommand(action=Action.RIGHT, source="voice", speed=6, seconds=None)
     )
-    print("EN:", cmd_en, "RU:", cmd_ru, "DE:", cmd_de, "STOP:", cmd_stop)
+    print(
+        "EN:",
+        cmd_en,
+        "RU:",
+        cmd_ru,
+        "RU-ASR:",
+        cmd_ru_asr_variant,
+        "RU-TRANSLIT:",
+        cmd_ru_translit_variant,
+        "DE:",
+        cmd_de,
+        "STOP:",
+        cmd_stop,
+    )
     print("SCRIPT:", script)
     print("COMPACT SCRIPT:", compact_script)
     print("VOICE DEFAULT DURATION:", defaulted)
     print("VOICE TURN DEFAULT DURATION:", turn_defaulted)
     assert cmd_en is not None and cmd_en.action is Action.FORWARD
     assert cmd_ru is not None and cmd_ru.action is Action.FORWARD
+    assert cmd_ru_asr_variant is not None and cmd_ru_asr_variant.action is Action.FORWARD
+    assert cmd_ru_translit_variant is not None and cmd_ru_translit_variant.action is Action.FORWARD
     assert cmd_de is not None and cmd_de.action is Action.FORWARD
     assert cmd_stop is not None and cmd_stop.action is Action.STOP
     assert len(script) == 2

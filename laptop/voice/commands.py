@@ -15,7 +15,17 @@ from core.types import Action, MotionCommand
 _STOP_WORDS = ["stop", "стоп", "остановись", "halt", "stopp"]
 
 _PHRASES: dict[Action, list[str]] = {
-    Action.FORWARD: ["forward", "ahead", "вперед", "вперёд", "vorwärts", "vorwaerts"],
+    Action.FORWARD: [
+        "forward",
+        "ahead",
+        "вперед",
+        "вперёд",
+        "перед",
+        "vpered",
+        "pered",
+        "vorwärts",
+        "vorwaerts",
+    ],
     Action.BACKWARD: ["backward", "back", "назад", "rückwärts", "rueckwaerts", "zurück", "zurueck"],
     Action.LEFT: ["left", "налево", "влево", "links"],
     Action.RIGHT: ["right", "направо", "вправо", "rechts"],
