@@ -79,6 +79,8 @@ async def run_checks(window: MainWindow) -> None:
     defaulted = window._apply_voice_default_duration(
         MotionCommand(action=Action.FORWARD, source="voice", speed=6, seconds=None)
     )
+    window.turn_friction_coeff = 1.25
+    window.config.turn_friction_coeff = 1.25
     turn_defaulted = window._apply_voice_default_duration(
         MotionCommand(action=Action.RIGHT, source="voice", speed=6, seconds=None)
     )
@@ -96,7 +98,7 @@ async def run_checks(window: MainWindow) -> None:
     assert script[1].action is Action.RIGHT and script[1].seconds == 2.0
     assert [cmd.action for cmd in compact_script] == [Action.FORWARD, Action.LEFT, Action.STOP]
     assert defaulted.seconds == window.config.voice_default_seconds
-    assert turn_defaulted.seconds == window.config.voice_default_turn_seconds
+    assert turn_defaulted.seconds == window.config.voice_default_turn_seconds * window.turn_friction_coeff
     assert window.interpreter.is_autonomous_request("Робот, объезжай препятствия")
 
     print("Testing sensor calibration helper...")

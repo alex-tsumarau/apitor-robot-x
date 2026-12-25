@@ -37,6 +37,7 @@ _DEFAULTS: dict = {
     "sample_rate": 16000,
     "voice_default_seconds": 2.0,
     "voice_default_turn_seconds": 0.6,
+    "turn_friction_coeff": 1.0,
     "openai_model": "gpt-4o-mini",
     "sensor_byte_map": {"s1_index": None, "s2_index": None, "color_index": None},
     "motor_profile": {
@@ -65,6 +66,7 @@ class AppConfig:
     sample_rate: int = 16000
     voice_default_seconds: float = 2.0
     voice_default_turn_seconds: float = 0.6
+    turn_friction_coeff: float = 1.0
     openai_model: str = "gpt-4o-mini"
     openai_api_key: str | None = None
     sensor_byte_map: dict[str, int | None] = field(

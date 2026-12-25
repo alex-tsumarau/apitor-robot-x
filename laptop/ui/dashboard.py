@@ -16,6 +16,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (
     QComboBox,
+    QDoubleSpinBox,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -147,6 +148,7 @@ class MainWindow(QMainWindow):
         self._voice_script_task: asyncio.Task | None = None
         self.speed = config.default_speed
         self.invert_drive = bool(config.invert_drive)
+        self.turn_friction_coeff = float(config.turn_friction_coeff)
 
         self.link.on_state_change(self._on_link_state)
         self.link.on_io_event(self._on_link_io)
@@ -236,21 +238,39 @@ class MainWindow(QMainWindow):
 
     def _build_speed_panel(self) -> QGroupBox:
         box = QGroupBox("Motor speed")
-        layout = QHBoxLayout(box)
+        layout = QVBoxLayout(box)
+        top_row = QHBoxLayout()
         self.speed_slider = QSlider(Qt.Orientation.Horizontal)
         self.speed_slider.setMinimum(0)
         self.speed_slider.setMaximum(self.config.max_speed)
         self.speed_slider.setValue(self.speed)
         self.speed_slider.valueChanged.connect(self._on_speed_changed)
-        layout.addWidget(self.speed_slider)
+        top_row.addWidget(self.speed_slider)
         self.speed_label = QLabel(f"{self.speed} / {self.config.max_speed}")
-        layout.addWidget(self.speed_label)
+        top_row.addWidget(self.speed_label)
         self.invert_button = QPushButton()
         self.invert_button.setCheckable(True)
         self.invert_button.setChecked(self.invert_drive)
         self.invert_button.toggled.connect(self._on_invert_toggled)
         self._sync_invert_button_label()
-        layout.addWidget(self.invert_button)
+        top_row.addWidget(self.invert_button)
+        layout.addLayout(top_row)
+
+        friction_row = QHBoxLayout()
+        friction_row.addWidget(QLabel("Turn friction coeff"))
+        self.turn_friction_spin = QDoubleSpinBox()
+        self.turn_friction_spin.setDecimals(2)
+        self.turn_friction_spin.setRange(0.5, 2.5)
+        self.turn_friction_spin.setSingleStep(0.05)
+        self.turn_friction_spin.setValue(self.turn_friction_coeff)
+        self.turn_friction_spin.valueChanged.connect(self._on_turn_friction_changed)
+        friction_row.addWidget(self.turn_friction_spin)
+        self.turn_effective_label = QLabel(
+            f"~{self.config.voice_default_turn_seconds * self.turn_friction_coeff:.2f}s turn"
+        )
+        friction_row.addWidget(self.turn_effective_label)
+        friction_row.addStretch(1)
+        layout.addLayout(friction_row)
         return box
 
     def _build_voice_panel(self) -> QGroupBox:
@@ -448,6 +468,18 @@ class MainWindow(QMainWindow):
     def _sync_invert_button_label(self) -> None:
         self.invert_button.setText("Invert F/B: ON" if self.invert_drive else "Invert F/B: OFF")
 
+    def _on_turn_friction_changed(self, value: float) -> None:
+        self.turn_friction_coeff = float(value)
+        self.config.turn_friction_coeff = self.turn_friction_coeff
+        self.turn_effective_label.setText(
+            f"~{self.config.voice_default_turn_seconds * self.turn_friction_coeff:.2f}s turn"
+        )
+        self._append_console(f"Turn friction coeff={self.turn_friction_coeff:.2f}")
+        try:
+            self.config.save()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Failed to persist config: %s", exc)
+
     def _map_command_for_drive_orientation(self, command: MotionCommand) -> MotionCommand:
         if not self.invert_drive:
             return command
@@ -578,7 +610,10 @@ class MainWindow(QMainWindow):
         if command.seconds is not None:
             return command
         if command.action in {Action.LEFT, Action.RIGHT}:
-            return replace(command, seconds=self.config.voice_default_turn_seconds)
+            return replace(
+                command,
+                seconds=self.config.voice_default_turn_seconds * self.turn_friction_coeff,
+            )
         if command.action in {Action.FORWARD, Action.BACKWARD, Action.WAIT}:
             return replace(command, seconds=self.config.voice_default_seconds)
         return command
