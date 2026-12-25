@@ -149,6 +149,8 @@ class MainWindow(QMainWindow):
         self._recognizer_language: str | None = None
         self._ai_task: asyncio.Task | None = None
         self._voice_script_task: asyncio.Task | None = None
+        self._held_key_action: Action | None = None
+        self._held_key_task: asyncio.Task | None = None
         self.speed = config.default_speed
         self.invert_drive = bool(config.invert_drive)
         self.avoid_obstacles_all_modes = bool(config.avoid_obstacles_all_modes)
@@ -191,7 +193,8 @@ class MainWindow(QMainWindow):
         root.addWidget(self._build_sensor_panel())
         root.addWidget(self._build_mode_panel())
         root.addWidget(self._build_speed_panel())
-        root.addWidget(self._build_voice_panel())
+        self.voice_panel = self._build_voice_panel()
+        root.addWidget(self.voice_panel)
         self.manual_panel = self._build_manual_panel()
         root.addWidget(self.manual_panel)
         self.ai_panel = self._build_ai_panel()
@@ -429,7 +432,10 @@ class MainWindow(QMainWindow):
         needs_internet = MODE_REQUIRES_INTERNET[mode]
         self.mode_hint_label.setText("Requires internet" if needs_internet else "Offline")
         self.manual_panel.setVisible(mode == OperatingMode.MANUAL)
+        self.voice_panel.setVisible(mode != OperatingMode.MANUAL)
         self.ai_panel.setVisible(mode == OperatingMode.AI_PROGRAMMING)
+        if mode != OperatingMode.MANUAL:
+            self._stop_keyboard_hold(send_stop=True)
 
         if mode in _VOICE_ACTIVE_MODES:
             asyncio.ensure_future(self._ensure_recognizer_running())
@@ -658,6 +664,36 @@ class MainWindow(QMainWindow):
         self._append_console(f"CMD manual action={action.value} speed={self.speed}")
         command = MotionCommand(action=action, source="manual", speed=self.speed)
         self._submit_command_task(command)
+
+    def _start_keyboard_hold(self, action: Action) -> None:
+        if self._held_key_action is action and self._held_key_task is not None and not self._held_key_task.done():
+            return
+        self._stop_keyboard_hold(send_stop=False)
+        self._held_key_action = action
+        self._submit_command_task(MotionCommand(action=action, source="keyboard", speed=self.speed))
+        self._held_key_task = asyncio.ensure_future(self._keyboard_hold_loop(action))
+
+    def _stop_keyboard_hold(self, *, send_stop: bool) -> None:
+        self._held_key_action = None
+        if self._held_key_task is not None and not self._held_key_task.done():
+            self._held_key_task.cancel()
+        self._held_key_task = None
+        if send_stop:
+            self._submit_command_task(
+                MotionCommand(action=Action.STOP, source="keyboard", speed=self.speed)
+            )
+
+    async def _keyboard_hold_loop(self, action: Action) -> None:
+        try:
+            while self._held_key_action is action:
+                await asyncio.sleep(0.55)
+                if self._held_key_action is not action:
+                    break
+                await self._submit_command(
+                    MotionCommand(action=action, source="keyboard", speed=self.speed)
+                )
+        except asyncio.CancelledError:
+            pass
 
     # ------------------------------------------------------------------ #
     # Voice
@@ -889,6 +925,10 @@ class MainWindow(QMainWindow):
             super().keyPressEvent(event)
             return
 
+        if event.isAutoRepeat():
+            event.accept()
+            return
+
         key = event.key()
         if key in _STOP_KEYS:
             self._submit_command_task(
@@ -900,18 +940,35 @@ class MainWindow(QMainWindow):
         if self.mode is OperatingMode.MANUAL:
             action = _KEYBOARD_ACTIONS.get(key)
             if action is not None:
-                self._submit_command_task(
-                    MotionCommand(action=action, source="keyboard", speed=self.speed)
-                )
+                self._start_keyboard_hold(action)
                 event.accept()
                 return
 
         super().keyPressEvent(event)
 
+    def keyReleaseEvent(self, event: QKeyEvent) -> None:  # noqa: N802 - Qt override signature
+        if isinstance(self.focusWidget(), (QLineEdit, QTextEdit)):
+            super().keyReleaseEvent(event)
+            return
+
+        if event.isAutoRepeat():
+            event.accept()
+            return
+
+        if self.mode is OperatingMode.MANUAL:
+            action = _KEYBOARD_ACTIONS.get(event.key())
+            if action is not None and self._held_key_action is action:
+                self._stop_keyboard_hold(send_stop=True)
+                event.accept()
+                return
+
+        super().keyReleaseEvent(event)
+
     # ------------------------------------------------------------------ #
     # Shutdown
     # ------------------------------------------------------------------ #
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt override signature
+        self._stop_keyboard_hold(send_stop=False)
         self._stop_recognizer()
         if self.link.is_connected:
             asyncio.ensure_future(self.link.disconnect())
