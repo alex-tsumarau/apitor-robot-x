@@ -395,14 +395,8 @@ class MainWindow(QMainWindow):
             log.warning("Failed to persist config: %s", exc)
         self._apply_ui_language()
 
-    def _toggle_console_panel(self) -> None:
-        self.console_panel.setVisible(not self.console_panel.isVisible())
-        self._sync_console_toggle_button()
-
-    def _sync_console_toggle_button(self) -> None:
-        self.console_toggle_button.setText(
-            self._t("console_hide") if self.console_panel.isVisible() else self._t("console_show")
-        )
+    def _on_console_visibility_toggled(self, checked: bool) -> None:
+        self.console_panel.setVisible(checked)
 
     def _apply_ui_language(self) -> None:
         self.setWindowTitle(self._t("window_title"))
@@ -437,6 +431,7 @@ class MainWindow(QMainWindow):
         self.resume_button.setText(self._t("resume"))
         self.emergency_button.setText(self._t("emergency"))
         self.console_clear_button.setText(self._t("console_clear"))
+        self.console_visibility_checkbox.setText(self._t("console"))
         self.connect_button.setText(
             self._t("disconnect") if self.link.state == ConnectionState.CONNECTED else self._t("connect")
         )
@@ -449,7 +444,7 @@ class MainWindow(QMainWindow):
                 self.mode_combo.setItemText(i, self._mode_label(mode))
         self.mode_combo.blockSignals(False)
 
-        self._sync_console_toggle_button()
+        self.console_panel.setVisible(self.console_visibility_checkbox.isChecked())
         self._sync_invert_button_label()
         self._refresh_running_status()
 
@@ -509,9 +504,10 @@ class MainWindow(QMainWindow):
         self.connect_button = QPushButton(self._t("connect"))
         self.connect_button.clicked.connect(self._on_connect_clicked)
         top_row.addWidget(self.connect_button)
-        self.console_toggle_button = QPushButton(self._t("console_show"))
-        self.console_toggle_button.clicked.connect(self._toggle_console_panel)
-        top_row.addWidget(self.console_toggle_button)
+        self.console_visibility_checkbox = QCheckBox(self._t("console"))
+        self.console_visibility_checkbox.setChecked(False)
+        self.console_visibility_checkbox.toggled.connect(self._on_console_visibility_toggled)
+        top_row.addWidget(self.console_visibility_checkbox)
         layout.addLayout(top_row)
 
         run_row = QHBoxLayout()
