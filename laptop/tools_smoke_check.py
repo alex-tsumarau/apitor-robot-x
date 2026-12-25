@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QApplication
 from qasync import QEventLoop
 
 from core.config import load_config
-from core.types import Action, MotionCommand, OperatingMode
+from core.types import Action, MotionCommand, OperatingMode, SensorReading
 from ui.dashboard import MainWindow
 
 
@@ -81,7 +81,7 @@ async def run_checks(window: MainWindow) -> None:
     cmd_stop = window.interpreter.parse("please stop now")
     script = window.interpreter.parse_script("forward 2 sec then right 2 sec")
     compact_script = window.interpreter.parse_script("forward left stop")
-    window._on_voice_default_seconds_changed(2.4)
+    window.config.voice_default_seconds = 2.4
     defaulted = window._apply_voice_default_duration(
         MotionCommand(action=Action.FORWARD, source="voice", speed=6, seconds=None)
     )
@@ -107,6 +107,25 @@ async def run_checks(window: MainWindow) -> None:
     assert window.config.voice_default_seconds == 2.4
     assert turn_defaulted.seconds == window.config.voice_default_turn_seconds * window.turn_friction_coeff
     assert window.interpreter.is_autonomous_request("Робот, объезжай препятствия")
+
+    print("Testing voice-mode obstacle avoidance decision...")
+    avoid_left = window._voice_obstacle_avoidance_command(
+        SensorReading(s1=3, s2=9)
+    )
+    avoid_right = window._voice_obstacle_avoidance_command(
+        SensorReading(s1=9, s2=4)
+    )
+    avoid_both = window._voice_obstacle_avoidance_command(
+        SensorReading(s1=2, s2=2)
+    )
+    avoid_none = window._voice_obstacle_avoidance_command(
+        SensorReading(s1=8, s2=9)
+    )
+    print("VOICE AVOID:", avoid_left, avoid_right, avoid_both, avoid_none)
+    assert avoid_left is not None and avoid_left.action is Action.RIGHT
+    assert avoid_right is not None and avoid_right.action is Action.LEFT
+    assert avoid_both is not None and avoid_both.action is Action.BACKWARD
+    assert avoid_none is None
 
     print("Testing sensor calibration helper...")
     window.sensors.capture_baseline()
