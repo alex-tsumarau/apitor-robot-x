@@ -951,7 +951,7 @@ class MainWindow(QMainWindow):
             event.accept()
             return True
 
-        if self.mode is OperatingMode.MANUAL:
+        if self.mode == OperatingMode.MANUAL:
             action = _KEYBOARD_ACTIONS.get(key)
             if action is not None:
                 self._start_keyboard_hold(action)
@@ -965,7 +965,7 @@ class MainWindow(QMainWindow):
             event.accept()
             return True
 
-        if self.mode is OperatingMode.MANUAL:
+        if self.mode == OperatingMode.MANUAL:
             action = _KEYBOARD_ACTIONS.get(event.key())
             if action is not None and self._held_key_action is action:
                 self._stop_keyboard_hold(send_stop=True)
