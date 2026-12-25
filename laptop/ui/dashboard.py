@@ -15,6 +15,7 @@ from datetime import datetime
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QGridLayout,
@@ -150,6 +151,7 @@ class MainWindow(QMainWindow):
         self._voice_script_task: asyncio.Task | None = None
         self.speed = config.default_speed
         self.invert_drive = bool(config.invert_drive)
+        self.avoid_obstacles_all_modes = bool(config.avoid_obstacles_all_modes)
         self.turn_friction_coeff = float(config.turn_friction_coeff)
         self._sensor_unavailable_warned = False
 
@@ -237,6 +239,10 @@ class MainWindow(QMainWindow):
         self.mode_hint_label = QLabel("Offline")
         row.addWidget(self.mode_hint_label)
         layout.addLayout(row)
+        self.avoid_all_modes_checkbox = QCheckBox("Avoid front obstacles in all modes")
+        self.avoid_all_modes_checkbox.setChecked(self.avoid_obstacles_all_modes)
+        self.avoid_all_modes_checkbox.toggled.connect(self._on_avoid_obstacles_all_modes_toggled)
+        layout.addWidget(self.avoid_all_modes_checkbox)
         return box
 
     def _build_speed_panel(self) -> QGroupBox:
@@ -451,7 +457,11 @@ class MainWindow(QMainWindow):
             return
 
         sensors_unavailable = reading.s1 is None and reading.s2 is None
-        if self.mode in {OperatingMode.VOICE, OperatingMode.AUTONOMOUS} and sensors_unavailable:
+        obstacle_guard_active = self.avoid_obstacles_all_modes or self.mode in {
+            OperatingMode.VOICE,
+            OperatingMode.AUTONOMOUS,
+        }
+        if obstacle_guard_active and sensors_unavailable:
             if not self._sensor_unavailable_warned:
                 self._sensor_unavailable_warned = True
                 self._append_console(
@@ -462,6 +472,18 @@ class MainWindow(QMainWindow):
         if self._sensor_unavailable_warned and not sensors_unavailable:
             self._sensor_unavailable_warned = False
             self._append_console("Obstacle sensors restored.")
+
+        if self.avoid_obstacles_all_modes:
+            command = self._voice_obstacle_avoidance_command(reading)
+            if command is not None:
+                self._append_console(
+                    "CMD avoid-all "
+                    f"action={command.action.value} "
+                    f"threshold={_VOICE_OBSTACLE_DISTANCE_CM}cm "
+                    f"s1={reading.s1} s2={reading.s2}"
+                )
+                self._submit_command_task(command)
+                return
 
         command: MotionCommand | None = None
         if self.mode == OperatingMode.VOICE:
@@ -505,6 +527,17 @@ class MainWindow(QMainWindow):
     def _on_voice_default_seconds_changed(self, value: float) -> None:
         self.config.voice_default_seconds = float(value)
         self._append_console(f"Voice default move duration={self.config.voice_default_seconds:.1f}s")
+        try:
+            self.config.save()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Failed to persist config: %s", exc)
+
+    def _on_avoid_obstacles_all_modes_toggled(self, checked: bool) -> None:
+        self.avoid_obstacles_all_modes = checked
+        self.config.avoid_obstacles_all_modes = checked
+        self._append_console(
+            f"Avoid front obstacles in all modes={'ON' if checked else 'OFF'}"
+        )
         try:
             self.config.save()
         except Exception as exc:  # noqa: BLE001

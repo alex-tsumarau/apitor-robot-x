@@ -21,6 +21,7 @@
   "sample_rate": 16000,
   "voice_default_seconds": 2.0,
   "voice_default_turn_seconds": 0.6,
+  "avoid_obstacles_all_modes": false,
   "turn_friction_coeff": 1.0,
   "openai_model": "gpt-4o-mini",
   "sensor_byte_map": {

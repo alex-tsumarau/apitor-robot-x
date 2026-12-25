@@ -38,6 +38,7 @@ _DEFAULTS: dict = {
     "sample_rate": 16000,
     "voice_default_seconds": 2.0,
     "voice_default_turn_seconds": 0.6,
+    "avoid_obstacles_all_modes": False,
     "turn_friction_coeff": 1.0,
     "openai_model": "gpt-4o-mini",
     "sensor_byte_map": dict(_GUESSED_SENSOR_BYTE_MAP),
@@ -67,6 +68,7 @@ class AppConfig:
     sample_rate: int = 16000
     voice_default_seconds: float = 2.0
     voice_default_turn_seconds: float = 0.6
+    avoid_obstacles_all_modes: bool = False
     turn_friction_coeff: float = 1.0
     openai_model: str = "gpt-4o-mini"
     openai_api_key: str | None = None
