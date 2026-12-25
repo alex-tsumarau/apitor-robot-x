@@ -13,9 +13,10 @@ from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
@@ -165,6 +166,9 @@ class MainWindow(QMainWindow):
         self.watchdog.on_change(self._refresh_safety_ui)
 
         self._build_ui()
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)
         self._append_console(
             f"Startup ({'simulation' if self.simulate else 'bluetooth'}) "
             f"mode={_MODE_LABELS[start_mode]}"
@@ -369,6 +373,9 @@ class MainWindow(QMainWindow):
         grid.addWidget(stop, 1, 1)
         grid.addWidget(right, 1, 2)
         grid.addWidget(backward, 2, 1)
+        keyboard_hint = QLabel("Keyboard: ↑ ↓ ← → or W A S D (hold to move), Space/Esc = STOP")
+        keyboard_hint.setWordWrap(True)
+        grid.addWidget(keyboard_hint, 3, 0, 1, 3)
         return box
 
     def _build_ai_panel(self) -> QGroupBox:
@@ -931,15 +938,10 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ #
     # Keyboard shortcuts
     # ------------------------------------------------------------------ #
-    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 - Qt override signature
-        # Don't interpret typing in text fields as robot control.
-        if isinstance(self.focusWidget(), (QLineEdit, QTextEdit)):
-            super().keyPressEvent(event)
-            return
-
+    def _handle_control_key_press(self, event: QKeyEvent) -> bool:
         if event.isAutoRepeat():
             event.accept()
-            return
+            return True
 
         key = event.key()
         if key in _STOP_KEYS:
@@ -947,33 +949,50 @@ class MainWindow(QMainWindow):
                 MotionCommand(action=Action.STOP, source="keyboard", speed=self.speed)
             )
             event.accept()
-            return
+            return True
 
         if self.mode is OperatingMode.MANUAL:
             action = _KEYBOARD_ACTIONS.get(key)
             if action is not None:
                 self._start_keyboard_hold(action)
                 event.accept()
-                return
+                return True
 
-        super().keyPressEvent(event)
+        return False
 
-    def keyReleaseEvent(self, event: QKeyEvent) -> None:  # noqa: N802 - Qt override signature
-        if isinstance(self.focusWidget(), (QLineEdit, QTextEdit)):
-            super().keyReleaseEvent(event)
-            return
-
+    def _handle_control_key_release(self, event: QKeyEvent) -> bool:
         if event.isAutoRepeat():
             event.accept()
-            return
+            return True
 
         if self.mode is OperatingMode.MANUAL:
             action = _KEYBOARD_ACTIONS.get(event.key())
             if action is not None and self._held_key_action is action:
                 self._stop_keyboard_hold(send_stop=True)
                 event.accept()
-                return
+                return True
 
+        return False
+
+    def eventFilter(self, watched: object, event: QEvent) -> bool:  # noqa: N802 - Qt override signature
+        # Capture driving keys before focused widgets (spinboxes/inputs) consume
+        # them for value navigation in MANUAL mode.
+        if event.type() == QEvent.Type.KeyPress and isinstance(event, QKeyEvent):
+            if self._handle_control_key_press(event):
+                return True
+        elif event.type() == QEvent.Type.KeyRelease and isinstance(event, QKeyEvent):
+            if self._handle_control_key_release(event):
+                return True
+        return super().eventFilter(watched, event)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 - Qt override signature
+        if self._handle_control_key_press(event):
+            return
+        super().keyPressEvent(event)
+
+    def keyReleaseEvent(self, event: QKeyEvent) -> None:  # noqa: N802 - Qt override signature
+        if self._handle_control_key_release(event):
+            return
         super().keyReleaseEvent(event)
 
     # ------------------------------------------------------------------ #
@@ -982,6 +1001,9 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt override signature
         self._stop_keyboard_hold(send_stop=False)
         self._stop_recognizer()
+        app = QApplication.instance()
+        if app is not None:
+            app.removeEventFilter(self)
         if self.link.is_connected:
             asyncio.ensure_future(self.link.disconnect())
         super().closeEvent(event)
