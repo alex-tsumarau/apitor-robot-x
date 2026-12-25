@@ -29,8 +29,8 @@ class ObstacleAvoidance:
             # Sensors not calibrated yet: creep forward rather than guess.
             return MotionCommand(action=Action.FORWARD, source=self.name, speed=self.speed)
 
-        left_blocked = s1 is not None and s1 < OBSTACLE_THRESHOLD
-        right_blocked = s2 is not None and s2 < OBSTACLE_THRESHOLD
+        left_blocked = self._is_blocked(s1)
+        right_blocked = self._is_blocked(s2)
 
         if left_blocked and right_blocked:
             return MotionCommand(
@@ -45,3 +45,11 @@ class ObstacleAvoidance:
                 action=Action.LEFT, source=self.name, speed=self.speed, seconds=self.turn_seconds
             )
         return MotionCommand(action=Action.FORWARD, source=self.name, speed=self.speed)
+
+    @staticmethod
+    def _is_blocked(value: int | None) -> bool:
+        if value is None:
+            return False
+        if value in {0, 1}:
+            return value == 0
+        return value < OBSTACLE_THRESHOLD

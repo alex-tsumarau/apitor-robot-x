@@ -138,11 +138,27 @@ async def run_checks(window: MainWindow) -> None:
     avoid_none = window._voice_obstacle_avoidance_command(
         SensorReading(s1=8, s2=9)
     )
-    print("VOICE AVOID:", avoid_left, avoid_right, avoid_both, avoid_none)
+    avoid_binary_clear = window._voice_obstacle_avoidance_command(
+        SensorReading(s1=1, s2=1)
+    )
+    avoid_binary_left = window._voice_obstacle_avoidance_command(
+        SensorReading(s1=0, s2=1)
+    )
+    print(
+        "VOICE AVOID:",
+        avoid_left,
+        avoid_right,
+        avoid_both,
+        avoid_none,
+        avoid_binary_clear,
+        avoid_binary_left,
+    )
     assert avoid_left is not None and avoid_left.action is Action.RIGHT
     assert avoid_right is not None and avoid_right.action is Action.LEFT
     assert avoid_both is not None and avoid_both.action is Action.BACKWARD
     assert avoid_none is None
+    assert avoid_binary_clear is None
+    assert avoid_binary_left is not None and avoid_binary_left.action is Action.RIGHT
 
     print("Testing sensor calibration helper...")
     window.sensors.capture_baseline()

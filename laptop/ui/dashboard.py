@@ -672,8 +672,8 @@ class MainWindow(QMainWindow):
         if s1 is None and s2 is None:
             return None
 
-        left_blocked = s1 is not None and s1 <= _VOICE_OBSTACLE_DISTANCE_CM
-        right_blocked = s2 is not None and s2 <= _VOICE_OBSTACLE_DISTANCE_CM
+        left_blocked = self._is_voice_sensor_blocked(s1)
+        right_blocked = self._is_voice_sensor_blocked(s2)
         if not (left_blocked or right_blocked):
             return None
 
@@ -690,6 +690,14 @@ class MainWindow(QMainWindow):
             speed=self.speed,
             seconds=self.config.voice_default_turn_seconds * self.turn_friction_coeff,
         )
+
+    @staticmethod
+    def _is_voice_sensor_blocked(value: int | None) -> bool:
+        if value is None:
+            return False
+        if value in {0, 1}:
+            return value == 0
+        return value <= _VOICE_OBSTACLE_DISTANCE_CM
 
     def _on_voice_error(self, message: str) -> None:
         self.listening_label.setText(f"Voice error: {message}")
