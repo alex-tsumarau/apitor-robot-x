@@ -55,8 +55,13 @@ async def run_checks(window: MainWindow) -> None:
     inverted = window._map_command_for_drive_orientation(
         MotionCommand(action=Action.FORWARD, source="test", speed=5)
     )
+    inverted_turn = window._map_command_for_drive_orientation(
+        MotionCommand(action=Action.LEFT, source="test", speed=5)
+    )
     print("inverted command:", inverted)
+    print("inverted turn command:", inverted_turn)
     assert inverted.action is Action.BACKWARD
+    assert inverted_turn.action is Action.RIGHT
     window.invert_drive = False
 
     print("Testing AI planner validation (no network call, offline unit check)...")

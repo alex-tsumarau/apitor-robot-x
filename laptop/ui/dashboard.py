@@ -466,7 +466,7 @@ class MainWindow(QMainWindow):
             log.warning("Failed to persist config: %s", exc)
 
     def _sync_invert_button_label(self) -> None:
-        self.invert_button.setText("Invert F/B: ON" if self.invert_drive else "Invert F/B: OFF")
+        self.invert_button.setText("Invert Drive: ON" if self.invert_drive else "Invert Drive: OFF")
 
     def _on_turn_friction_changed(self, value: float) -> None:
         self.turn_friction_coeff = float(value)
@@ -487,6 +487,10 @@ class MainWindow(QMainWindow):
             return replace(command, action=Action.BACKWARD)
         if command.action is Action.BACKWARD:
             return replace(command, action=Action.FORWARD)
+        if command.action is Action.LEFT:
+            return replace(command, action=Action.RIGHT)
+        if command.action is Action.RIGHT:
+            return replace(command, action=Action.LEFT)
         return command
 
     async def _submit_command(self, command: MotionCommand) -> bool:
