@@ -33,12 +33,12 @@ _AUTONOMOUS_PHRASES = [
 
 _DURATION_RE = re.compile(
     r"(\d+(?:[.,]\d+)?)\s*"
-    r"(sec|secs|second|seconds|s|сек|секунд|секунды|sekunde|sekunden)\b",
+    r"(sec(?:ond|onds|od|ods)?|secs?|s|сек|секунд|секунды|sek|sekunde|sekunden)\b",
     re.IGNORECASE,
 )
 
 _SCRIPT_SEPARATOR_RE = re.compile(
-    r"(?:[,;]+|\b(?:then|and then|затем|потом|после этого|dann|danach|und dann)\b)",
+    r"(?:[,;]+|\b(?:then|and then|and|затем|потом|после этого|и|dann|danach|und dann|und)\b)",
     re.IGNORECASE,
 )
 
