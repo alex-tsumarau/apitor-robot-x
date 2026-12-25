@@ -35,6 +35,7 @@ _DEFAULTS: dict = {
         "de": "models/vosk-model-small-de-0.15",
     },
     "sample_rate": 16000,
+    "voice_default_seconds": 2.0,
     "openai_model": "gpt-4o-mini",
     "sensor_byte_map": {"s1_index": None, "s2_index": None, "color_index": None},
     "motor_profile": {
@@ -61,6 +62,7 @@ class AppConfig:
     command_min_interval_s: float = 0.5
     vosk_models: dict[str, str] = field(default_factory=dict)
     sample_rate: int = 16000
+    voice_default_seconds: float = 2.0
     openai_model: str = "gpt-4o-mini"
     openai_api_key: str | None = None
     sensor_byte_map: dict[str, int | None] = field(

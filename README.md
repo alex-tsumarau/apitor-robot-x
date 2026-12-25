@@ -21,8 +21,26 @@ This repository contains the Robot X control app and platform-specific variants.
 
 These modes are implemented in `laptop/`. Windows and Android folders are placeholders for upcoming platform-specific clients.
 
-## Screenshot
+## UI screenshots (compressed)
+
+> Lightweight JPGs (~37–44 KB each) for quick repo loading.
+
+### Main
 
 ![Robot X Studio laptop UI](./assets/laptop-ui-latest.png)
+
+### Per mode
+
+| Manual | Voice |
+|---|---|
+| ![Manual mode](./assets/modes/manual.jpg) | ![Voice mode](./assets/modes/voice.jpg) |
+
+| Autonomous | Line following |
+|---|---|
+| ![Autonomous mode](./assets/modes/autonomous.jpg) | ![Line following mode](./assets/modes/line_following.jpg) |
+
+| Color reaction | AI programming |
+|---|---|
+| ![Color reaction mode](./assets/modes/color_reaction.jpg) | ![AI programming mode](./assets/modes/ai_programming.jpg) |
 
 The goal is to keep feature parity across platforms while adapting each client to its native UX.

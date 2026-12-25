@@ -536,6 +536,7 @@ class MainWindow(QMainWindow):
                 self._voice_script_task = asyncio.ensure_future(self._run_voice_script(script))
                 return
             if command is not None:
+                command = self._apply_voice_default_duration(command)
                 self._append_console(
                     f"CMD voice action={command.action.value} speed={command.speed} "
                     f"seconds={command.seconds}"
@@ -549,6 +550,7 @@ class MainWindow(QMainWindow):
 
     async def _run_voice_script(self, commands: list[MotionCommand]) -> None:
         for index, command in enumerate(commands, start=1):
+            command = self._apply_voice_default_duration(command)
             if self.watchdog.halted:
                 self._append_console("CMD voice-script halted by safety watchdog")
                 return
@@ -560,9 +562,24 @@ class MainWindow(QMainWindow):
             if command.action is Action.STOP:
                 return
             if command.action is Action.WAIT:
-                await asyncio.sleep(command.seconds if command.seconds is not None else 1.0)
+                await asyncio.sleep(
+                    command.seconds
+                    if command.seconds is not None
+                    else self.config.voice_default_seconds
+                )
                 continue
-            await asyncio.sleep(command.seconds if command.seconds is not None else 1.0)
+            await asyncio.sleep(
+                command.seconds if command.seconds is not None else self.config.voice_default_seconds
+            )
+
+    def _apply_voice_default_duration(self, command: MotionCommand) -> MotionCommand:
+        if command.source != "voice":
+            return command
+        if command.seconds is not None:
+            return command
+        if command.action in {Action.FORWARD, Action.BACKWARD, Action.LEFT, Action.RIGHT, Action.WAIT}:
+            return replace(command, seconds=self.config.voice_default_seconds)
+        return command
 
     def _on_voice_error(self, message: str) -> None:
         self.listening_label.setText(f"Voice error: {message}")

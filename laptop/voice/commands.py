@@ -20,6 +20,14 @@ _PHRASES: dict[Action, list[str]] = {
     Action.LEFT: ["left", "налево", "влево", "links"],
     Action.RIGHT: ["right", "направо", "вправо", "rechts"],
 }
+_STOP_WORD_SET = {word.lower() for word in _STOP_WORDS}
+_TOKEN_ACTIONS: dict[str, Action] = {
+    phrase.lower(): action
+    for action, phrases in _PHRASES.items()
+    for phrase in phrases
+    if " " not in phrase
+}
+_TOKEN_RE = re.compile(r"[\wёäöüß]+", re.IGNORECASE)
 
 # "Обойди препятствие" / "avoid obstacles" style phrasing switches the mode
 # rather than issuing a single motion -- handled by the caller via `mode_hint`.
@@ -87,15 +95,47 @@ class CommandInterpreter:
             return []
 
         chunks = [chunk.strip() for chunk in _SCRIPT_SEPARATOR_RE.split(normalized) if chunk.strip()]
-        if len(chunks) <= 1:
-            command = self.parse(text, source=source)
-            return [command] if command is not None else []
-
         commands: list[MotionCommand] = []
         for chunk in chunks:
             command = self.parse(chunk, source=source)
             if command is not None:
                 commands.append(command)
+
+        if commands:
+            if len(commands) > 1:
+                return commands
+            if len(chunks) > 1:
+                return commands
+
+        # Fallback for compact phrases without separators, e.g.
+        # "forward left stop" or ASR variants with missing punctuation.
+        inline_sequence = self._extract_inline_sequence(normalized, source=source)
+        if len(inline_sequence) > 1:
+            return inline_sequence
+        if inline_sequence:
+            return inline_sequence
+
+        command = self.parse(text, source=source)
+        return [command] if command is not None else []
+
+    def _extract_inline_sequence(self, text: str, source: str) -> list[MotionCommand]:
+        commands: list[MotionCommand] = []
+        for token in _TOKEN_RE.findall(text):
+            token = token.lower()
+            if token in _STOP_WORD_SET:
+                commands.append(MotionCommand(action=Action.STOP, source=source))
+                continue
+            action = _TOKEN_ACTIONS.get(token)
+            if action is None:
+                continue
+            commands.append(
+                MotionCommand(
+                    action=action,
+                    source=source,
+                    speed=self.default_speed,
+                    seconds=None,
+                )
+            )
         return commands
 
     @staticmethod
