@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QHBoxLayout, QLabel, QPushButton,
+    QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QPushButton,
     QScrollArea, QVBoxLayout, QWidget,
 )
 
@@ -15,6 +15,7 @@ _LABELS = {
         "hint": "Connect the EasySMX USB receiver and turn on the controller. Click an input, "
                 "then choose an action. Or press Learn input and use a button, stick or D-pad. "
                 "Bindings save automatically. Robot driving is paused while this view is open.",
+        "enable": "Enable gamepad (driving starts only after closing this view)",
         "learn": "Learn input", "listening": "Press a button or move a stick / D-pad...",
         "unbound": "Unbound", "forward": "Forward", "backward": "Backward", "left": "Left",
         "right": "Right", "stop": "Stop", "speed_up": "Speed +", "speed_down": "Speed -",
@@ -27,6 +28,7 @@ _LABELS = {
         "hint": "EasySMX-USB-Empfänger anschließen und Controller einschalten. Eingang anklicken "
                 "und Aktion auswählen. Oder Eingang erkennen und Taste, Stick oder Steuerkreuz "
                 "betätigen. Die Belegung wird automatisch gespeichert. Fahren ist hier pausiert.",
+        "enable": "Gamepad aktivieren (Fahren erst nach Schließen dieser Ansicht)",
         "learn": "Eingang erkennen", "listening": "Taste, Stick oder Steuerkreuz betätigen...",
         "unbound": "Nicht belegt", "forward": "Vorwärts", "backward": "Rückwärts", "left": "Links",
         "right": "Rechts", "stop": "Stopp", "speed_up": "Tempo +", "speed_down": "Tempo -",
@@ -39,6 +41,7 @@ _LABELS = {
         "hint": "Подключите USB-приёмник EasySMX и включите контроллер. Нажмите на вход и "
                 "выберите действие. Или нажмите Определить вход и используйте кнопку, стик или "
                 "крестовину. Настройки сохраняются автоматически. Движение здесь приостановлено.",
+        "enable": "Включить геймпад (движение только после закрытия этого окна)",
         "learn": "Определить вход", "listening": "Нажмите кнопку или используйте стик / крестовину...",
         "unbound": "Не назначено", "forward": "Вперёд", "backward": "Назад", "left": "Влево",
         "right": "Вправо", "stop": "Стоп", "speed_up": "Скорость +", "speed_down": "Скорость -",
@@ -64,6 +67,10 @@ class GamepadDialog(QDialog):
         hint = QLabel(self.labels["hint"])
         hint.setWordWrap(True)
         root.addWidget(hint)
+        self.enabled_checkbox = QCheckBox(self.labels["enable"])
+        self.enabled_checkbox.setChecked(controller.enabled)
+        self.enabled_checkbox.toggled.connect(controller.set_enabled)
+        root.addWidget(self.enabled_checkbox)
         row = QHBoxLayout()
         row.addWidget(QLabel(self.labels["controller"]))
         self.device_combo = QComboBox()

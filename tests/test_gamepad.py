@@ -14,7 +14,7 @@ from ui.gamepad_dialog import GamepadDialog
 
 DEVICE = GamepadDevice(
     7, "easysmx-test", "EasySMX",
-    ("button:0", "button:1", "button:2", "button:3", "axis:0:+", "axis:0:-", "hat:0:up"),
+    ("button:0", "button:1", "button:2", "button:3", "axis:0:+", "axis:0:-", "axis:5:+", "hat:0:up"),
 )
 
 
@@ -70,6 +70,42 @@ def test_button_axis_hat_and_release(controller):
     inputs(controller, "hat:0:up")
     inputs(controller)
     assert movements == ["forward", None, "left", "right", None, "forward", None]
+
+
+def test_unbound_idle_axis_does_not_block_bound_buttons_or_safety_rearm(controller):
+    movements = []
+    controller.movement_changed.connect(movements.append)
+    controller.interrupt()
+    inputs(controller, "axis:5:+")
+    inputs(controller, "axis:5:+", "button:0")
+    assert movements == ["forward"]
+    controller.interrupt()
+    inputs(controller, "axis:5:+", "button:0")
+    assert movements == ["forward", None]
+    inputs(controller, "axis:5:+")
+    inputs(controller, "axis:5:+", "button:0")
+    assert movements == ["forward", None, "forward"]
+
+
+def test_sdl_axis_resting_at_positive_extreme_is_neutral():
+    from types import SimpleNamespace
+
+    axis = [1.0]
+    joystick = SimpleNamespace(
+        get_instance_id=lambda: 7, get_guid=lambda: DEVICE.guid, get_name=lambda: DEVICE.name,
+        get_numaxes=lambda: 1, get_axis=lambda _index: axis[0],
+        get_numbuttons=lambda: 0, get_numhats=lambda: 0,
+    )
+    backend = SDLGamepadBackend()
+    backend._pygame = SimpleNamespace(
+        event=SimpleNamespace(get=lambda: []),
+        joystick=SimpleNamespace(get_count=lambda: 1, Joystick=lambda _index: joystick),
+    )
+    _, states = backend.poll()
+    assert states[7] == set()
+    axis[0] = 0.0
+    _, states = backend.poll()
+    assert states[7] == {"axis:0:-"}
 
 
 def test_stop_preempts_movement_and_speed_until_all_released(controller):
@@ -262,6 +298,23 @@ async def test_gamepad_drives_watchdog_and_release_stops_without_resurrection(wi
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("action", [Action.FORWARD, Action.BACKWARD, Action.LEFT, Action.RIGHT])
+async def test_all_directions_reach_motors_with_unbound_idle_axis(window, action):
+    await window.link.connect()
+    window.gamepad.bind("button:0", action.value)
+    inputs(window.gamepad, "axis:5:+")
+    inputs(window.gamepad, "axis:5:+", "button:0")
+    await asyncio.sleep(0.02)
+    assert window._active_command is not None
+    assert window._active_command.action is action
+    assert any(entry[2] == 4 for entry in window.link.motor_log)
+    inputs(window.gamepad, "axis:5:+")
+    await asyncio.sleep(0.02)
+    assert window.link.motor_log[-1] == (0, 0, 0)
+    await window.link.disconnect()
+
+
+@pytest.mark.asyncio
 async def test_gamepad_respects_emergency_resume_and_keyboard_stop(window):
     await window.link.connect()
     inputs(window.gamepad)
@@ -314,6 +367,50 @@ async def test_mapping_and_focus_loss_pause_control_and_speed_is_clamped(window)
     inputs(window.gamepad)
     inputs(window.gamepad, "button:3")
     assert window.speed == 0
+    await window.link.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_binding_view_enable_and_runtime_status_explain_blocked_controls(window):
+    window.gamepad_enabled_checkbox.setChecked(False)
+    assert "Disabled" in window.gamepad_status_label.text()
+    window._open_gamepad_bindings()
+    window._gamepad_dialog.enabled_checkbox.setChecked(True)
+    assert window.gamepad_enabled_checkbox.isChecked()
+    assert load_config(window.config.config_path).gamepad_enabled
+    assert window.gamepad.suspended
+    window._gamepad_dialog.accept()
+    assert "Connect robot" in window.gamepad_status_label.text()
+    await window.link.connect()
+    inputs(window.gamepad, "axis:5:+")
+    window._poll_recognizer()
+    assert "Ready" in window.gamepad_status_label.text()
+    window.speed_slider.setValue(0)
+    assert "Speed is 0" in window.gamepad_status_label.text()
+    window.speed_slider.setValue(4)
+    inputs(window.gamepad, "axis:5:+", "button:0")
+    await asyncio.sleep(0.02)
+    console = window.dev_console.toPlainText()
+    assert "GAMEPAD input=button:0 action=forward status=Ready" in console
+    assert "CMD gamepad action=forward speed=4" in console
+    await window.watchdog.emergency_stop()
+    assert "Emergency stop" in window.gamepad_status_label.text()
+    await window.link.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_motor_command_failure_stops_hold_and_remains_visible(window):
+    from unittest.mock import AsyncMock
+
+    await window.link.connect()
+    inputs(window.gamepad)
+    window.motors.apply = AsyncMock(side_effect=RuntimeError("BLE write failed"))
+    inputs(window.gamepad, "button:0")
+    await asyncio.sleep(0.02)
+    window._poll_recognizer()
+    assert window._held_gamepad_action is None
+    assert "BLE write failed" in window.gamepad_status_label.text()
+    assert window.link.motor_log[-1] == (0, 0, 0)
     await window.link.disconnect()
 
 

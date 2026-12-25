@@ -38,10 +38,15 @@ EasySMX operating mode is assumed; use the inputs actually reported by your OS.
 
 Bindings save automatically per controller model. Close the view, select Manual
 or Voice mode, connect the robot, press Resume if required, and check **Enable
-gamepad**. Hold a movement control to drive; release it to stop. Stop takes priority
+gamepad** (also available inside the binding view). The controller status explains
+whether it is ready or blocked, including a disconnected robot, disabled gamepad,
+zero motor speed, a paused view, or a required Resume. The developer console logs
+assigned button presses and their actions. Hold a movement control to drive;
+release it to stop. Stop takes priority
 over other bindings. Unplugging the controller, disabling it, opening the binding
-view, or leaving the app stops gamepad movement. Release all controls before
-driving again after a stop, reconnect, or resume. Stop also works in other modes.
+view, or leaving the app stops gamepad movement. Release assigned controls before
+driving again after a stop, reconnect, or resume. Only assigned controls must be
+released; unassigned axes cannot prevent driving. Stop also works in other modes.
 If no controller appears, check the receiver and try the controller's PC input
 mode; compatibility depends on whether the OS exposes it as an SDL joystick.
 

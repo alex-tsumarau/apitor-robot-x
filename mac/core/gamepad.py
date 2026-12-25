@@ -59,10 +59,10 @@ class SDLGamepadBackend:
             attached.add(instance_id)
             if instance_id not in self._joysticks:
                 self._joysticks[instance_id] = joystick
-                # Triggers often rest at -1 rather than at the stick's 0.
+                # Triggers may rest at either extreme rather than at the stick's 0.
                 self._neutral[instance_id] = [
-                    -1.0 if joystick.get_axis(i) < -0.8 else 0.0
-                    for i in range(joystick.get_numaxes())
+                    1.0 if value > 0.8 else -1.0 if value < -0.8 else 0.0
+                    for value in (joystick.get_axis(i) for i in range(joystick.get_numaxes()))
                 ]
             controls = [f"button:{i}" for i in range(joystick.get_numbuttons())]
             active = {key for i, key in enumerate(controls) if joystick.get_button(i)}
@@ -134,6 +134,22 @@ class GamepadController(QObject):
     @property
     def profile(self) -> dict[str, str]:
         return self.bindings.get(self.selected.guid, {}) if self.selected else {}
+
+    @property
+    def status(self) -> str:
+        if self._error:
+            return "error"
+        if self.selected is None:
+            return "none"
+        if not self.enabled:
+            return "disabled"
+        if self.suspended:
+            return "paused"
+        if not self.profile:
+            return "unbound"
+        if not self.motion_allowed:
+            return "mode"
+        return "release" if self._blocked else "ready"
 
     def _set_movement(self, action: str | None) -> None:
         if self._movement != action:
@@ -217,11 +233,12 @@ class GamepadController(QObject):
         self._active = set(active)
         if not self.enabled or self.suspended:
             return
+        profile = self.profile
         if self._blocked:
-            if not active:
+            # Unassigned axes can be permanently active on otherwise idle gamepads.
+            if not active.intersection(profile):
                 self._blocked = False
             return
-        profile = self.profile
         if any(profile.get(control) == "stop" for control in active):
             self.interrupt()
             self.action_requested.emit("stop")
