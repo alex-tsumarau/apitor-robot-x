@@ -151,6 +151,7 @@ class MainWindow(QMainWindow):
         self.speed = config.default_speed
         self.invert_drive = bool(config.invert_drive)
         self.turn_friction_coeff = float(config.turn_friction_coeff)
+        self._sensor_unavailable_warned = False
 
         self.link.on_state_change(self._on_link_state)
         self.link.on_io_event(self._on_link_io)
@@ -448,6 +449,20 @@ class MainWindow(QMainWindow):
 
         if self.watchdog.halted:
             return
+
+        sensors_unavailable = reading.s1 is None and reading.s2 is None
+        if self.mode in {OperatingMode.VOICE, OperatingMode.AUTONOMOUS} and sensors_unavailable:
+            if not self._sensor_unavailable_warned:
+                self._sensor_unavailable_warned = True
+                self._append_console(
+                    "Safety: obstacle sensors unavailable (S1/S2 unmapped) -> issuing STOP"
+                )
+                self._submit_command_task(MotionCommand(action=Action.STOP, source="safety_sensor"))
+            return
+        if self._sensor_unavailable_warned and not sensors_unavailable:
+            self._sensor_unavailable_warned = False
+            self._append_console("Obstacle sensors restored.")
+
         command: MotionCommand | None = None
         if self.mode == OperatingMode.VOICE:
             command = self._voice_obstacle_avoidance_command(reading)
