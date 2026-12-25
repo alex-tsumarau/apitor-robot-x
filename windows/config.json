@@ -1,0 +1,39 @@
+{
+  "language": "de",
+  "available_languages": [
+    "en",
+    "ru",
+    "de"
+  ],
+  "robot_product": "x",
+  "robot_name_filter": "x",
+  "scan_timeout_s": 10.0,
+  "default_speed": 1,
+  "max_speed": 12,
+  "invert_drive": true,
+  "max_move_seconds": 4.0,
+  "command_min_interval_s": 0.5,
+  "vosk_models": {
+    "en": "models/vosk-model-small-en-us-0.15",
+    "ru": "models/vosk-model-small-ru-0.22",
+    "de": "models/vosk-model-small-de-0.15"
+  },
+  "sample_rate": 16000,
+  "voice_default_seconds": 2.0,
+  "voice_default_turn_seconds": 0.6,
+  "avoid_obstacles_all_modes": false,
+  "turn_friction_coeff": 1.0,
+  "openai_model": "gpt-4o-mini",
+  "sensor_byte_map": {
+    "s1_index": 5,
+    "s2_index": 6,
+    "color_index": null
+  },
+  "motor_profile": {
+    "left_motor": 1,
+    "right_motor": 2,
+    "flip_left": false,
+    "flip_right": false
+  },
+  "log_level": "INFO"
+}

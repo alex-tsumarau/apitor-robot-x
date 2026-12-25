@@ -4,11 +4,11 @@ This repository contains the Robot X control app and platform-specific variants.
 
 ## Folders
 
-- **Laptop (current desktop app):** [`laptop/`](./laptop)
-- **Windows (planned):** [`windows/`](./windows)
+- **macOS desktop app:** [`mac/`](./mac)
+- **Windows desktop app:** [`windows/`](./windows)
 - **Android (planned):** [`android/`](./android)
 
-## Supported modes (current: Laptop version)
+## Supported modes (current: macOS + Windows versions)
 
 | Mode | What it does | Internet |
 |---|---|---|
@@ -19,10 +19,10 @@ This repository contains the Robot X control app and platform-specific variants.
 | Color reaction | React to detected color values | No |
 | AI programming | Generate multi-step routines from natural language | Yes |
 
-These modes are implemented in `laptop/`. Windows and Android folders are placeholders for upcoming platform-specific clients.
+These modes are implemented in `mac/` and `windows/`. Android folder is a placeholder for the upcoming mobile client.
 
 ## UI screenshot
 
-![Robot X Studio laptop UI](./assets/laptop-ui-latest.png)
+![Robot X Studio desktop UI](./assets/laptop-ui-latest.png)
 
 The goal is to keep feature parity across platforms while adapting each client to its native UX.

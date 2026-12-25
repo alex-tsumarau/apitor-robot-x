@@ -1,0 +1,8 @@
+PySide6>=6.7
+qasync>=0.27
+vosk>=0.3.44
+sounddevice>=0.4.6
+bleak>=0.22
+apitor-ble>=0.3.0
+openai>=1.0
+python-dotenv>=1.0
