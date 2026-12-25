@@ -9,6 +9,7 @@
   "robot_name_filter": "x",
   "scan_timeout_s": 10.0,
   "default_speed": 1,
+  "supporting_speed": 1,
   "max_speed": 12,
   "invert_drive": true,
   "max_move_seconds": 4.0,
@@ -33,7 +34,9 @@
     "left_motor": 1,
     "right_motor": 2,
     "flip_left": false,
-    "flip_right": false
+    "flip_right": false,
+    "supporting_motor": 3,
+    "flip_supporting": false
   },
   "log_level": "INFO"
 }

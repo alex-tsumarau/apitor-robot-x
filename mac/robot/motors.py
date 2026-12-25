@@ -11,9 +11,9 @@ from __future__ import annotations
 import logging
 
 from apitor_ble import profiles as apitor_profiles
-from apitor_ble.protocol import Color
+from apitor_ble.protocol import Color, Direction
 
-from core.types import Action, MotionCommand
+from core.types import SUPPORTING_ACTIONS, Action, MotionCommand
 from robot.bluetooth import RobotLinkBase
 
 log = logging.getLogger(__name__)
@@ -65,6 +65,12 @@ class MotorController:
             flip_left=bool(overrides.get("flip_left", False)),
             flip_right=bool(overrides.get("flip_right", False)),
         )
+        self.supporting_motor_number = int(overrides.get("supporting_motor", 3))
+        self.supporting_motor = apitor_profiles.motor_from_number(self.supporting_motor_number)
+        self.supporting_inverted = bool(overrides.get("flip_supporting", False))
+        self.supporting_available = self.supporting_motor not in {
+            self.profile.left_motor, self.profile.right_motor,
+        }
         log.info(
             "Motor profile: left=M%s %s, right=M%s %s",
             int(self.profile.left_motor),
@@ -87,13 +93,28 @@ class MotorController:
             return
         targets = self.motion_targets(action)
         if targets:
+            speed = 0 if action in {Action.DRIVE_STOP, Action.SUPPORTING_STOP} else command.speed
             for motor, direction in targets:
-                await self.link.run_motor(motor, direction, command.speed)
+                await self.link.run_motor(motor, direction, speed)
             return
         raise ValueError(f"Unhandled action: {action!r}")
 
     def motion_targets(self, action: Action) -> list[tuple[int, object]]:
-        """Return motor targets as ``(motor_number, direction)`` for a drive action."""
+        """Return motor targets as ``(motor_number, direction)`` for a drive or arm action."""
+        if action in SUPPORTING_ACTIONS:
+            if not self.supporting_available:
+                raise ValueError("Arm motor port is already assigned to a drive wheel.")
+            direction = Direction.D2 if self.supporting_inverted else Direction.D1
+            if action is Action.SUPPORTING_BACKWARD:
+                direction = apitor_profiles.opposite(direction)
+            elif action is Action.SUPPORTING_STOP:
+                direction = Direction.STOP
+            return [(int(self.supporting_motor), direction)]
+        if action is Action.DRIVE_STOP:
+            return [
+                (int(self.profile.left_motor), Direction.STOP),
+                (int(self.profile.right_motor), Direction.STOP),
+            ]
         if action not in _WHEEL_TABLE:
             return []
         forward_left, forward_right = _WHEEL_TABLE[action]

@@ -31,9 +31,19 @@ async def run_checks(window: MainWindow) -> None:
     assert ok
     assert window.link.motor_log, "expected simulated motor writes"
 
+    if window.motors.supporting_available:
+        print("Checking independent Arm control...")
+        assert await window._submit_command(
+            MotionCommand(Action.SUPPORTING_FORWARD, "test", speed=5)
+        )
+        motor = int(window.motors.supporting_motor)
+        assert window.link.motor_log[-1][0] == motor
+        before = len(window.link.motor_log)
+        assert await window._submit_command(MotionCommand(Action.SUPPORTING_STOP, "test"))
+        assert window.link.motor_log[before:] == [(motor, 0, 0)]
+
     print("Waiting for a simulated sensor frame...")
     await asyncio.sleep(1.2)
-    print("Latest sensor reading raw:", window.sensors.latest.raw)
     assert window.sensors.latest.raw, "expected at least one simulated sensor frame"
 
     print("Triggering EMERGENCY STOP...")

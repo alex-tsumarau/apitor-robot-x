@@ -50,6 +50,25 @@ released; unassigned axes cannot prevent driving. Stop also works in other modes
 If no controller appears, check the receiver and try the controller's PC input
 mode; compatibility depends on whether the OS exposes it as an SDL joystick.
 
+## Arm / additional servo (M3)
+
+Connect the third motor to **M3**. In Manual or Voice mode, the **Arm**
+panel provides its own speed slider, direction reversal, and stop button. Hold
+Forward or Backward to run it; releasing stops only this motor. Its speed and
+reversal settings save automatically. The gamepad binding list also offers
+Arm forward/backward, Arm stop, speed adjustment, and fixed speeds.
+
+Driving and Arm can run simultaneously with independent safety
+timeouts. Releasing a driving control stops only the wheels; Arm stop does
+not stop driving. Global Stop, Emergency Stop, and leaving the app stop all motors.
+Opening the binding view or changing mode also stops both channels.
+`motor_profile.supporting_motor` selects the supporting port (default `3`);
+controls are disabled if it overlaps a wheel port. Existing `supporting_*`
+settings and gamepad bindings remain compatible.
+
+The developer console keeps motor, connection, command, and safety events, but
+does not print raw sensor packets. Decoded sensor readouts continue updating.
+
 ## Desktop downloads and builds
 
 Download **Robot-X-Studio-macOS.zip** or **Robot-X-Studio-Windows.zip** from

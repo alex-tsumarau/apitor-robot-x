@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QPushButton,
     QSlider,
+    QScrollArea,
     QStatusBar,
     QTextEdit,
     QVBoxLayout,
@@ -43,6 +44,8 @@ from core.config import AppConfig
 from core.gamepad import GamepadController
 from core.types import (
     MODE_REQUIRES_INTERNET,
+    SUPPORTING_ACTIONS,
+    SUPPORTING_MOVES,
     Action,
     ConnectionState,
     MotionCommand,
@@ -174,6 +177,14 @@ _UI_LABELS: dict[str, dict[str, str]] = {
         "gamepad_zero": "Speed is 0",
         "gamepad_ready": "Ready",
         "gamepad_error": "Input error",
+        "supporting_motor": "Arm",
+        "supporting_forward": "Forward",
+        "supporting_backward": "Backward",
+        "supporting_stop": "Stop arm",
+        "supporting_reverse": "Reverse direction",
+        "supporting_stopped": "Stopped",
+        "supporting_hint": "Hold a direction button to run; release stops only this motor.",
+        "supporting_unavailable": "Port is used by a drive wheel; change motor_profile.supporting_motor",
     },
     "de": {
         "window_title": "Robot X Studio",
@@ -238,6 +249,14 @@ _UI_LABELS: dict[str, dict[str, str]] = {
         "gamepad_zero": "Tempo ist 0",
         "gamepad_ready": "Bereit",
         "gamepad_error": "Eingabefehler",
+        "supporting_motor": "Arm",
+        "supporting_forward": "Vorwärts",
+        "supporting_backward": "Rückwärts",
+        "supporting_stop": "Arm stoppen",
+        "supporting_reverse": "Richtung umkehren",
+        "supporting_stopped": "Gestoppt",
+        "supporting_hint": "Richtungstaste halten; Loslassen stoppt nur diesen Motor.",
+        "supporting_unavailable": "Anschluss wird vom Antrieb genutzt; motor_profile.supporting_motor ändern",
     },
     "ru": {
         "window_title": "Robot X Studio",
@@ -302,6 +321,14 @@ _UI_LABELS: dict[str, dict[str, str]] = {
         "gamepad_zero": "Скорость равна 0",
         "gamepad_ready": "Готов",
         "gamepad_error": "Ошибка ввода",
+        "supporting_motor": "Манипулятор",
+        "supporting_forward": "Вперёд",
+        "supporting_backward": "Назад",
+        "supporting_stop": "Остановить манипулятор",
+        "supporting_reverse": "Обратное направление",
+        "supporting_stopped": "Остановлен",
+        "supporting_hint": "Удерживайте кнопку направления; отпускание останавливает только этот мотор.",
+        "supporting_unavailable": "Порт занят приводом; измените motor_profile.supporting_motor",
     },
 }
 
@@ -390,6 +417,15 @@ class MainWindow(QMainWindow):
         self._held_key_task: asyncio.Task | None = None
         self._held_gamepad_action: Action | None = None
         self._held_gamepad_task: asyncio.Task | None = None
+        self._supporting_hold_action: Action | None = None
+        self._supporting_hold_task: asyncio.Task | None = None
+        self._supporting_hold_source: str | None = None
+        self._supporting_active_command: MotionCommand | None = None
+        self._supporting_started_at: float | None = None
+        self._supporting_error = ""
+        self._closing = False
+        self._shutdown_task: asyncio.Task | None = None
+        self._shutdown_complete = False
         self._gamepad_dialog: GamepadDialog | None = None
         self._gamepad_command_error = ""
         self._application_active = True
@@ -398,6 +434,7 @@ class MainWindow(QMainWindow):
         self._active_started_at: float | None = None
         self._active_duration_s: float | None = None
         self.speed = config.default_speed
+        self.supporting_speed = max(0, min(config.max_speed, config.supporting_speed))
         self.invert_drive = bool(config.invert_drive)
         self.avoid_obstacles_all_modes = bool(config.avoid_obstacles_all_modes)
         self.turn_friction_coeff = float(config.turn_friction_coeff)
@@ -411,6 +448,7 @@ class MainWindow(QMainWindow):
 
         self._build_ui()
         self.gamepad.movement_changed.connect(self._on_gamepad_movement)
+        self.gamepad.supporting_changed.connect(self._on_gamepad_supporting)
         self.gamepad.action_requested.connect(self._on_gamepad_action)
         self.gamepad.selected_changed.connect(self._on_gamepad_selected)
         self.gamepad.input_changed.connect(self._on_gamepad_input)
@@ -479,6 +517,14 @@ class MainWindow(QMainWindow):
         self.speed_panel.setTitle(self._t("motor_speed"))
         self.voice_panel.setTitle(self._t("voice"))
         self.manual_panel.setTitle(self._t("manual"))
+        self.supporting_panel.setTitle(
+            f"{self._t('supporting_motor')} (M{self.motors.supporting_motor_number})"
+        )
+        self.supporting_forward_button.setText(self._t("supporting_forward"))
+        self.supporting_backward_button.setText(self._t("supporting_backward"))
+        self.supporting_stop_button.setText(self._t("supporting_stop"))
+        self.supporting_reverse_checkbox.setText(self._t("supporting_reverse"))
+        self.supporting_hint_label.setText(self._t("supporting_hint"))
         self.ai_panel.setTitle(self._t("ai"))
         self.console_panel.setTitle(self._t("console"))
         self.mode_hint_label.setText(
@@ -519,6 +565,7 @@ class MainWindow(QMainWindow):
         self.console_panel.setVisible(self.console_visibility_checkbox.isChecked())
         self._sync_invert_button_label()
         self._refresh_running_status()
+        self._refresh_supporting_status()
 
     # ------------------------------------------------------------------ #
     # UI construction
@@ -532,22 +579,30 @@ class MainWindow(QMainWindow):
         root = QVBoxLayout(central)
 
         root.addLayout(self._build_header())
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        content = QWidget()
+        panels = QVBoxLayout(content)
+        scroll.setWidget(content)
+        root.addWidget(scroll, 1)
         self.sensor_panel = self._build_sensor_panel()
         self.sensor_panel.setVisible(False)
         self.mode_panel = self._build_mode_panel()
-        root.addWidget(self.mode_panel)
+        panels.addWidget(self.mode_panel)
         self.speed_panel = self._build_speed_panel()
-        root.addWidget(self.speed_panel)
+        panels.addWidget(self.speed_panel)
         self.voice_panel = self._build_voice_panel()
-        root.addWidget(self.voice_panel)
+        panels.addWidget(self.voice_panel)
         self.manual_panel = self._build_manual_panel()
-        root.addWidget(self.manual_panel)
-        root.addLayout(self._build_gamepad_panel())
+        panels.addWidget(self.manual_panel)
+        self.supporting_panel = self._build_supporting_panel()
+        panels.addWidget(self.supporting_panel)
+        panels.addLayout(self._build_gamepad_panel())
         self.ai_panel = self._build_ai_panel()
-        root.addWidget(self.ai_panel)
+        panels.addWidget(self.ai_panel)
         self.console_panel = self._build_console_panel()
         self.console_panel.setVisible(False)
-        root.addWidget(self.console_panel)
+        panels.addWidget(self.console_panel)
         root.addLayout(self._build_safety_panel())
 
         self.setStatusBar(QStatusBar(self))
@@ -794,6 +849,44 @@ class MainWindow(QMainWindow):
         layout.addLayout(row)
         return box
 
+    def _build_supporting_panel(self) -> QGroupBox:
+        box = QGroupBox(self._t("supporting_motor"))
+        layout = QVBoxLayout(box)
+        speed_row = QHBoxLayout()
+        self.supporting_speed_slider = QSlider(Qt.Orientation.Horizontal)
+        self.supporting_speed_slider.setRange(0, self.config.max_speed)
+        self.supporting_speed_slider.setValue(self.supporting_speed)
+        self.supporting_speed_slider.valueChanged.connect(self._on_supporting_speed_changed)
+        speed_row.addWidget(self.supporting_speed_slider)
+        self.supporting_speed_label = QLabel(f"{self.supporting_speed} / {self.config.max_speed}")
+        speed_row.addWidget(self.supporting_speed_label)
+        self.supporting_reverse_checkbox = QCheckBox(self._t("supporting_reverse"))
+        self.supporting_reverse_checkbox.setChecked(self.motors.supporting_inverted)
+        self.supporting_reverse_checkbox.toggled.connect(self._on_supporting_reverse)
+        speed_row.addWidget(self.supporting_reverse_checkbox)
+        layout.addLayout(speed_row)
+        buttons = QHBoxLayout()
+        self.supporting_forward_button = QPushButton(self._t("supporting_forward"))
+        self.supporting_backward_button = QPushButton(self._t("supporting_backward"))
+        for button, action in (
+            (self.supporting_forward_button, Action.SUPPORTING_FORWARD),
+            (self.supporting_backward_button, Action.SUPPORTING_BACKWARD),
+        ):
+            button.pressed.connect(lambda a=action: self._start_supporting_hold(a, "supporting_manual"))
+            button.released.connect(lambda a=action: self._release_supporting_button(a))
+            buttons.addWidget(button)
+        self.supporting_stop_button = QPushButton(self._t("supporting_stop"))
+        self.supporting_stop_button.clicked.connect(self._stop_supporting_clicked)
+        buttons.addWidget(self.supporting_stop_button)
+        layout.addLayout(buttons)
+        self.supporting_hint_label = QLabel(self._t("supporting_hint"))
+        self.supporting_hint_label.setWordWrap(True)
+        layout.addWidget(self.supporting_hint_label)
+        self.supporting_status_label = QLabel()
+        self.supporting_status_label.setWordWrap(True)
+        layout.addWidget(self.supporting_status_label)
+        return box
+
     def _build_gamepad_panel(self) -> QHBoxLayout:
         row = QHBoxLayout()
         self.gamepad_enabled_checkbox = QCheckBox(self._t("gamepad_enable"))
@@ -828,7 +921,7 @@ class MainWindow(QMainWindow):
         self.dev_console.setReadOnly(True)
         self.dev_console.setMinimumHeight(90)
         self.dev_console.setMaximumHeight(120)
-        self.dev_console.setPlaceholderText("Connection, TX/RX, and command events will appear here.")
+        self.dev_console.setPlaceholderText("Connection, motor, and command events will appear here.")
         self.dev_console.document().setMaximumBlockCount(400)
         layout.addWidget(self.dev_console)
         row = QHBoxLayout()
@@ -843,6 +936,9 @@ class MainWindow(QMainWindow):
     # Mode switching
     # ------------------------------------------------------------------ #
     def set_mode(self, mode: OperatingMode) -> None:
+        if mode != self.mode:
+            self._interrupt_all_motion()
+            self._submit_command_task(MotionCommand(Action.STOP, "mode_change"))
         self.mode = mode
         idx = self.mode_combo.findData(mode)
         if idx >= 0 and self.mode_combo.currentIndex() != idx:
@@ -854,10 +950,9 @@ class MainWindow(QMainWindow):
         self.mode_hint_label.setText(self._t("mode_online") if needs_internet else self._t("mode_offline"))
         manual_allowed = mode in {OperatingMode.MANUAL, OperatingMode.VOICE}
         self.manual_panel.setVisible(manual_allowed)
+        self.supporting_panel.setVisible(manual_allowed)
         self.voice_panel.setVisible(True)
         self.ai_panel.setVisible(mode == OperatingMode.AI_PROGRAMMING)
-        if not manual_allowed:
-            self._stop_keyboard_hold(send_stop=True)
         self.gamepad.set_motion_allowed(manual_allowed)
 
         if mode in _VOICE_ACTIVE_MODES:
@@ -1115,15 +1210,51 @@ class MainWindow(QMainWindow):
             return replace(command, action=Action.LEFT)
         return command
 
+    def _interrupt_all_motion(self) -> None:
+        self._stop_keyboard_hold(send_stop=False)
+        self._stop_supporting_hold(send_stop=False)
+        self._cancel_gamepad_drive()
+        self.gamepad.interrupt()
+        try:
+            current = asyncio.current_task()
+        except RuntimeError:
+            current = None
+        for task in (self._ai_task, self._voice_script_task):
+            if task is not None and task is not current and not task.done():
+                task.cancel()
+
     async def _submit_command(self, command: MotionCommand) -> bool:
-        if command.source != "gamepad" and self._held_gamepad_action is not None:
-            self.gamepad.interrupt()
+        if command.action not in {Action.STOP, Action.DRIVE_STOP, Action.SUPPORTING_STOP} and (
+            self._closing or not self._application_active or self._gamepad_dialog is not None
+        ):
+            return False
+        if command.action is Action.STOP:
+            self._interrupt_all_motion()
+        elif command.action is Action.SUPPORTING_STOP and command.source != "supporting_release":
+            self._stop_supporting_hold(send_stop=False)
+            self.gamepad.interrupt_supporting()
+        elif command.action in SUPPORTING_MOVES:
+            if command.source not in {"gamepad", "supporting_manual"}:
+                self._stop_supporting_hold(send_stop=False)
+                self.gamepad.interrupt_supporting()
+        elif (
+            command.action not in SUPPORTING_ACTIONS
+            and command.source not in {"gamepad", "drive_release"}
+            and self._held_gamepad_action is not None
+        ):
+            self._cancel_gamepad_drive()
         mapped = self._map_command_for_drive_orientation(command)
         if mapped.action is not command.action:
             self._append_console(
                 f"CMD remap source={command.source} {command.action.value}->{mapped.action.value}"
             )
         sent = await self.watchdog.submit(mapped)
+        if mapped.action in SUPPORTING_ACTIONS:
+            self._track_supporting_command(mapped, sent=sent)
+            return sent
+        if sent and mapped.action is Action.STOP:
+            self._supporting_active_command = None
+            self._refresh_supporting_status()
         self._track_running_command(mapped, sent=sent)
         return sent
 
@@ -1133,7 +1264,7 @@ class MainWindow(QMainWindow):
     def _track_running_command(self, command: MotionCommand, *, sent: bool) -> None:
         if not sent:
             return
-        if command.action is Action.STOP:
+        if command.action in {Action.STOP, Action.DRIVE_STOP}:
             self._active_command = None
             self._active_started_at = None
             self._active_duration_s = None
@@ -1221,7 +1352,7 @@ class MainWindow(QMainWindow):
         self._held_key_task = None
         if send_stop:
             self._submit_command_task(
-                MotionCommand(action=Action.STOP, source="keyboard", speed=self.speed)
+                MotionCommand(action=Action.DRIVE_STOP, source="drive_release", speed=0)
             )
 
     async def _keyboard_hold_loop(self, action: Action) -> None:
@@ -1288,6 +1419,7 @@ class MainWindow(QMainWindow):
             self.recognizer.poll()
         self._refresh_running_status()
         self._refresh_gamepad_status()
+        self._refresh_supporting_status()
 
     def _on_voice_partial(self, text: str) -> None:
         self.recognized_label.setText(f"«{text}…»")
@@ -1459,15 +1591,21 @@ class MainWindow(QMainWindow):
 
     def _refresh_safety_ui(self) -> None:
         if self.watchdog.halted:
-            self.gamepad.interrupt()
+            self._interrupt_all_motion()
+            self._active_command = None
+            self._supporting_active_command = None
+            self._refresh_running_status()
         if self.watchdog.emergency:
             self.statusBar().showMessage("EMERGENCY STOP engaged. Press Resume to continue.")
         elif self.watchdog.needs_resume:
             self.statusBar().showMessage("Link was lost. Reconnect, then press Resume.")
         self.resume_button.setEnabled(self.watchdog.halted and self.link.is_connected)
         self._refresh_gamepad_status()
+        self._refresh_supporting_status()
 
     def _on_link_io(self, message: str) -> None:
+        if message.startswith("RX sensor "):
+            return
         self._append_console(message)
 
     def _append_console(self, message: str) -> None:
@@ -1515,8 +1653,16 @@ class MainWindow(QMainWindow):
 
     def eventFilter(self, watched: object, event: QEvent) -> bool:  # noqa: N802 - Qt override signature
         if event.type() in {QEvent.Type.ApplicationDeactivate, QEvent.Type.ApplicationActivate}:
+            was_held = any((
+                self._held_key_action, self._held_gamepad_action, self._supporting_hold_action,
+                self._active_command, self._supporting_active_command,
+            ))
             self._application_active = event.type() == QEvent.Type.ApplicationActivate
+            if not self._application_active:
+                self._interrupt_all_motion()
             self.gamepad.set_suspended(not self._application_active or self._gamepad_dialog is not None)
+            if not self._application_active and was_held:
+                self._submit_command_task(MotionCommand(Action.STOP, "focus_loss"))
         if self._gamepad_dialog is not None:
             return super().eventFilter(watched, event)
         # Capture driving keys before focused widgets (spinboxes/inputs) consume
@@ -1543,15 +1689,35 @@ class MainWindow(QMainWindow):
     # Shutdown
     # ------------------------------------------------------------------ #
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt override signature
+        if self._shutdown_task is not None:
+            if not self._shutdown_complete:
+                event.ignore()
+                return
+            super().closeEvent(event)
+            return
+        self._closing = True
+        self._interrupt_all_motion()
         self.gamepad.close()
-        self._stop_keyboard_hold(send_stop=False)
+        self._poll_timer.stop()
         self._stop_recognizer()
         app = QApplication.instance()
         if app is not None:
             app.removeEventFilter(self)
         if self.link.is_connected:
-            asyncio.ensure_future(self.link.disconnect())
+            event.ignore()
+            self._shutdown_task = asyncio.ensure_future(self._shutdown())
+            return
         super().closeEvent(event)
+
+    async def _shutdown(self) -> None:
+        try:
+            await self._submit_command(MotionCommand(Action.STOP, "shutdown"))
+            await self.link.disconnect()
+        except Exception:
+            log.exception("Robot shutdown failed")
+        finally:
+            self._shutdown_complete = True
+            self.close()
 
     # ------------------------------------------------------------------ #
     # Gamepad
@@ -1576,7 +1742,16 @@ class MainWindow(QMainWindow):
             return self._t("gamepad_resume")
         if not self.gamepad.motion_allowed:
             return self._t("gamepad_mode")
-        if self.speed == 0:
+        actions = set(self.gamepad.profile.values())
+        drive_bound = bool(actions & {"forward", "backward", "left", "right"})
+        supporting_bound = bool(actions & {action.value for action in SUPPORTING_MOVES})
+        if supporting_bound and not self.motors.supporting_available and not drive_bound:
+            return self._t("supporting_unavailable")
+        drive_ready = drive_bound and self.speed > 0
+        supporting_ready = (
+            supporting_bound and self.motors.supporting_available and self.supporting_speed > 0
+        )
+        if (drive_bound or supporting_bound) and not (drive_ready or supporting_ready):
             return self._t("gamepad_zero")
         return self._t(f"gamepad_{state}")
 
@@ -1620,8 +1795,11 @@ class MainWindow(QMainWindow):
         if self._gamepad_dialog is not None:
             self._gamepad_dialog.raise_()
             return
-        self._stop_keyboard_hold(send_stop=True)
+        self._stop_keyboard_hold(send_stop=False)
+        self._stop_supporting_hold(send_stop=False)
+        self._cancel_gamepad_drive()
         self.gamepad.set_suspended(True)
+        self._submit_command_task(MotionCommand(Action.STOP, "gamepad_config"))
         self._gamepad_dialog = GamepadDialog(self.gamepad, self.ui_language, self)
         self._gamepad_dialog.enabled_checkbox.toggled.connect(self.gamepad_enabled_checkbox.setChecked)
         self._gamepad_dialog.finished.connect(self._close_gamepad_bindings)
@@ -1648,6 +1826,14 @@ class MainWindow(QMainWindow):
             self.speed_slider.setValue(self.speed - 1)
         elif action.startswith("speed:"):
             self.speed_slider.setValue(int(action.split(":", 1)[1]))
+        elif action == "supporting_stop":
+            self._stop_supporting_clicked()
+        elif action == "supporting_speed_up":
+            self.supporting_speed_slider.setValue(self.supporting_speed + 1)
+        elif action == "supporting_speed_down":
+            self.supporting_speed_slider.setValue(self.supporting_speed - 1)
+        elif action.startswith("supporting_speed:"):
+            self.supporting_speed_slider.setValue(int(action.split(":", 1)[1]))
 
     def _on_gamepad_movement(self, action: str | None) -> None:
         previous = self._held_gamepad_action
@@ -1663,7 +1849,7 @@ class MainWindow(QMainWindow):
                 self._voice_script_task.cancel()
             self._held_gamepad_task = asyncio.ensure_future(self._gamepad_hold_loop(Action(action)))
         elif previous is not None:
-            self._submit_command_task(MotionCommand(action=Action.STOP, source="gamepad"))
+            self._submit_command_task(MotionCommand(action=Action.DRIVE_STOP, source="drive_release"))
 
     async def _gamepad_hold_loop(self, action: Action) -> None:
         try:
@@ -1684,3 +1870,147 @@ class MainWindow(QMainWindow):
             self.gamepad.interrupt()
             self._gamepad_command_error = str(exc)
             self._on_gamepad_error(str(exc))
+        finally:
+            if self._held_gamepad_task is asyncio.current_task():
+                self._held_gamepad_task = None
+                self._held_gamepad_action = None
+                self.gamepad.interrupt_drive()
+
+    def _cancel_gamepad_drive(self) -> None:
+        self._held_gamepad_action = None
+        if self._held_gamepad_task is not None:
+            self._held_gamepad_task.cancel()
+        self._held_gamepad_task = None
+        self.gamepad.interrupt_drive()
+
+    # ------------------------------------------------------------------ #
+    # Supporting motor
+    # ------------------------------------------------------------------ #
+    def _on_supporting_speed_changed(self, speed: int) -> None:
+        self.supporting_speed = speed
+        self.config.supporting_speed = speed
+        self.supporting_speed_label.setText(f"{speed} / {self.config.max_speed}")
+        try:
+            self.config.save()
+        except OSError as exc:
+            self.statusBar().showMessage(f"Could not save arm speed: {exc}")
+        self._refresh_supporting_status()
+        self._refresh_gamepad_status()
+
+    def _on_supporting_reverse(self, checked: bool) -> None:
+        self._stop_supporting_clicked()
+        self.motors.supporting_inverted = checked
+        self.config.motor_profile["flip_supporting"] = checked
+        try:
+            self.config.save()
+        except OSError as exc:
+            self.statusBar().showMessage(f"Could not save arm direction: {exc}")
+
+    def _on_gamepad_supporting(self, action: str | None) -> None:
+        if action:
+            self._start_supporting_hold(Action(action), "gamepad")
+        elif self._supporting_hold_source == "gamepad":
+            self._stop_supporting_hold(send_stop=True)
+
+    def _start_supporting_hold(self, action: Action, source: str) -> None:
+        self._stop_supporting_hold(send_stop=False)
+        if source != "gamepad":
+            self.gamepad.interrupt_supporting()
+        self._supporting_error = ""
+        if (
+            not self.motors.supporting_available or self.watchdog.halted
+            or self.mode not in {OperatingMode.MANUAL, OperatingMode.VOICE}
+            or self._closing or not self._application_active or self._gamepad_dialog is not None
+        ):
+            self.gamepad.interrupt_supporting()
+            self._refresh_supporting_status()
+            return
+        self._supporting_hold_action = action
+        self._supporting_hold_source = source
+        self._append_console(f"CMD {source} action={action.value} speed={self.supporting_speed}")
+        self._supporting_hold_task = asyncio.ensure_future(self._supporting_hold_loop(action, source))
+
+    def _release_supporting_button(self, action: Action) -> None:
+        if self._supporting_hold_source == "supporting_manual" and self._supporting_hold_action is action:
+            self._stop_supporting_hold(send_stop=True)
+
+    def _stop_supporting_hold(self, *, send_stop: bool) -> None:
+        previous = self._supporting_hold_action
+        self._supporting_hold_action = None
+        self._supporting_hold_source = None
+        if self._supporting_hold_task is not None:
+            self._supporting_hold_task.cancel()
+        self._supporting_hold_task = None
+        if send_stop and previous is not None:
+            self._submit_command_task(MotionCommand(Action.SUPPORTING_STOP, "supporting_release", speed=0))
+
+    def _stop_supporting_clicked(self) -> None:
+        self._stop_supporting_hold(send_stop=False)
+        self.gamepad.interrupt_supporting()
+        self._submit_command_task(MotionCommand(Action.SUPPORTING_STOP, "supporting_manual", speed=0))
+
+    async def _supporting_hold_loop(self, action: Action, source: str) -> None:
+        try:
+            while self._supporting_hold_action is action and self._supporting_hold_source == source:
+                if self.watchdog.halted or (source == "gamepad" and self.gamepad.suspended):
+                    return
+                await self._submit_command(MotionCommand(action, source, speed=self.supporting_speed))
+                await asyncio.sleep(max(0.1, self.config.command_min_interval_s + 0.05))
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:
+            self._supporting_error = str(exc)
+            self._submit_command_task(MotionCommand(Action.SUPPORTING_STOP, "supporting_release", speed=0))
+        finally:
+            if self._supporting_hold_task is asyncio.current_task():
+                self._supporting_hold_action = None
+                self._supporting_hold_source = None
+                self._supporting_hold_task = None
+                self.gamepad.interrupt_supporting()
+                self._refresh_supporting_status()
+
+    def _track_supporting_command(self, command: MotionCommand, *, sent: bool) -> None:
+        if sent:
+            self._supporting_active_command = command if command.action in SUPPORTING_MOVES else None
+            self._supporting_started_at = time.monotonic()
+            self._refresh_supporting_status()
+
+    def _refresh_supporting_status(self) -> None:
+        available = self.motors.supporting_available and not self._closing
+        enabled = (
+            available and not self.watchdog.halted and self._application_active
+            and self.mode in {OperatingMode.MANUAL, OperatingMode.VOICE}
+            and self._gamepad_dialog is None
+        )
+        self.supporting_forward_button.setEnabled(enabled)
+        self.supporting_backward_button.setEnabled(enabled)
+        self.supporting_stop_button.setEnabled(available and self.link.is_connected)
+        self.supporting_speed_slider.setEnabled(available)
+        self.supporting_reverse_checkbox.setEnabled(available)
+        if not self.motors.supporting_available:
+            status = self._t("supporting_unavailable")
+        elif self._supporting_error:
+            status = self._supporting_error
+        elif not self.link.is_connected:
+            status = self._t("gamepad_connect")
+        elif self.watchdog.emergency:
+            status = self._t("gamepad_emergency")
+        elif self.watchdog.needs_resume:
+            status = self._t("gamepad_resume")
+        elif self.supporting_speed == 0:
+            status = self._t("gamepad_zero")
+        else:
+            command = self._supporting_active_command
+            if command is not None:
+                duration = min(
+                    self.config.max_move_seconds,
+                    command.seconds if command.seconds is not None else self.config.max_move_seconds,
+                )
+                if time.monotonic() - (self._supporting_started_at or 0) >= duration:
+                    self._supporting_active_command = None
+                    command = None
+            status = (
+                f"{self._t(command.action.value)} | {self._t('run_speed')}: {command.speed}"
+                if command else self._t("supporting_stopped")
+            )
+        self.supporting_status_label.setText(status)

@@ -38,6 +38,7 @@ _DEFAULTS: dict = {
     "robot_name_filter": "x",
     "scan_timeout_s": 10.0,
     "default_speed": 1,
+    "supporting_speed": 1,
     "max_speed": 12,
     "invert_drive": False,
     "max_move_seconds": 4.0,
@@ -59,6 +60,8 @@ _DEFAULTS: dict = {
         "right_motor": 2,
         "flip_left": False,
         "flip_right": False,
+        "supporting_motor": 3,
+        "flip_supporting": False,
     },
     "log_level": "INFO",
     "gamepad_enabled": False,
@@ -75,6 +78,7 @@ class AppConfig:
     robot_name_filter: str = "x"
     scan_timeout_s: float = 10.0
     default_speed: int = 1
+    supporting_speed: int = 1
     max_speed: int = 12
     invert_drive: bool = False
     max_move_seconds: float = 4.0
@@ -96,6 +100,8 @@ class AppConfig:
             "right_motor": 2,
             "flip_left": False,
             "flip_right": False,
+            "supporting_motor": 3,
+            "flip_supporting": False,
         }
     )
     log_level: str = "INFO"

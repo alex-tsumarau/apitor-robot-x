@@ -10,6 +10,8 @@ Design (see README "Safety design" section for the rationale):
 * Speed and move duration are always clamped to configured maxima, and a move
   with no explicit duration is auto-stopped after ``max_move_seconds`` so a
   dropped command can't leave the robot running forever.
+* Drive and supporting motor have independent rate limits and stop timers.
+  Scoped stops affect only their channel; global and emergency stops affect both.
 * A BLE disconnect is treated as an emergency too: we can't guarantee the
   physical robot stops itself (unverified on real hardware), so new motion is
   blocked until the user reconnects *and* explicitly resumes.
@@ -22,7 +24,7 @@ import time
 from collections.abc import Callable
 from dataclasses import replace
 
-from core.types import Action, ConnectionState, MotionCommand
+from core.types import SUPPORTING_ACTIONS, Action, ConnectionState, MotionCommand
 from robot.bluetooth import RobotLinkBase
 from robot.motors import MotorController
 
@@ -50,7 +52,12 @@ class SafetyWatchdog:
         self._emergency = False
         self._needs_resume = False
         self._timer_task: asyncio.Task | None = None
+        self._supporting_timer_task: asyncio.Task | None = None
         self._last_sent = 0.0
+        self._last_supporting_sent = 0.0
+        self._inflight: dict[str, set[asyncio.Task]] = {"drive": set(), "supporting": set()}
+        self._versions = {"drive": 0, "supporting": 0}
+        self._stopping = {"drive": 0, "supporting": 0}
         self._listeners: list[ChangeCallback] = []
 
         link.on_state_change(self._on_link_state)
@@ -82,7 +89,10 @@ class SafetyWatchdog:
     def _on_link_state(self, state: ConnectionState, _detail: str | None) -> None:
         if state in (ConnectionState.DISCONNECTED, ConnectionState.ERROR):
             self._needs_resume = True
-            self._cancel_timer()
+            for channel in self._versions:
+                self._versions[channel] += 1
+                self._cancel_timer(channel)
+                self._cancel_inflight(channel)
             log.warning(
                 "Robot link is %s. Treating this as an emergency: motion is "
                 "blocked until you reconnect and press Resume. This app cannot "
@@ -96,12 +106,8 @@ class SafetyWatchdog:
     async def emergency_stop(self) -> None:
         """Stop immediately and latch shut until :meth:`resume` is called."""
         self._emergency = True
-        self._cancel_timer()
         self._notify()
-        try:
-            await self.link.stop_all_motors()
-        except Exception:  # noqa: BLE001 - never let the UI crash on this path
-            log.exception("stop_all_motors failed during emergency stop")
+        await self.submit(MotionCommand(Action.STOP, "emergency"))
 
     def resume(self) -> bool:
         """Clear a latched emergency/disconnect state. Requires being connected."""
@@ -116,32 +122,84 @@ class SafetyWatchdog:
     # -- the one choke point every command source must use ---------------- #
     async def submit(self, command: MotionCommand) -> bool:
         """Validate, clamp, and (if allowed) send one command. Returns True if sent."""
-        if command.action is Action.STOP:
-            self._cancel_timer()
-            try:
-                await self.link.stop_all_motors()
-            except Exception:  # noqa: BLE001
-                log.exception("stop_all_motors failed")
-            return True
+        if command.action in SUPPORTING_ACTIONS and not self.motors.supporting_available:
+            log.debug("Dropped %s: arm port is assigned to a drive wheel.", command.action)
+            return False
+        if command.action in {Action.STOP, Action.DRIVE_STOP, Action.SUPPORTING_STOP}:
+            return await self._stop(command)
 
-        if self.halted:
+        channel = "supporting" if command.action in SUPPORTING_ACTIONS else "drive"
+        if self.halted or self._stopping[channel]:
             log.debug("Dropped %s from %s: watchdog halted.", command.action, command.source)
             return False
 
         now = time.monotonic()
-        if self.min_interval_s and (now - self._last_sent) < self.min_interval_s:
+        last_sent = self._last_supporting_sent if channel == "supporting" else self._last_sent
+        if self.min_interval_s and (now - last_sent) < self.min_interval_s:
             log.debug("Dropped %s from %s: rate-limited.", command.action, command.source)
             return False
 
         clamped = self._clamp(command)
-        self._last_sent = now
-        await self.motors.apply(clamped)
-        self._cancel_timer()
+        if channel == "supporting":
+            self._last_supporting_sent = now
+        else:
+            self._last_sent = now
+        task = asyncio.current_task()
+        version = self._versions[channel]
+        if task is not None:
+            self._inflight[channel].add(task)
+        try:
+            await self.motors.apply(clamped)
+            if version != self._versions[channel]:
+                stop = Action.SUPPORTING_STOP if channel == "supporting" else Action.DRIVE_STOP
+                await self._stop(MotionCommand(stop, "safety"))
+                return False
+            self._cancel_timer(channel)
+            if clamped.action is not Action.WAIT:
+                duration = clamped.seconds if clamped.seconds is not None else self.max_move_seconds
+                timer = asyncio.ensure_future(self._stop_after(duration, channel))
+                if channel == "supporting":
+                    self._supporting_timer_task = timer
+                else:
+                    self._timer_task = timer
+            return True
+        finally:
+            if task is not None:
+                self._inflight[channel].discard(task)
 
-        if clamped.action is not Action.WAIT:
-            duration = clamped.seconds if clamped.seconds is not None else self.max_move_seconds
-            self._timer_task = asyncio.ensure_future(self._stop_after(duration))
+    async def _stop(self, command: MotionCommand) -> bool:
+        channels = ("drive", "supporting") if command.action is Action.STOP else (
+            "supporting" if command.action is Action.SUPPORTING_STOP else "drive",
+        )
+        for channel in channels:
+            self._versions[channel] += 1
+            self._stopping[channel] += 1
+            self._cancel_timer(channel)
+            self._cancel_inflight(channel)
+        try:
+            if command.action is Action.STOP:
+                await self.link.stop_all_motors()
+            elif self.link.is_connected:
+                await self.motors.apply(replace(command, speed=0))
+        except Exception:  # noqa: BLE001 - stopping is best-effort even after a link failure
+            log.exception("%s failed", command.action.value)
+            if command.action is not Action.STOP:
+                self._emergency = True
+                await self._stop(MotionCommand(Action.STOP, "stop_failure"))
+        finally:
+            for channel in channels:
+                self._stopping[channel] -= 1
+            self._notify()
         return True
+
+    def _cancel_inflight(self, channel: str) -> None:
+        try:
+            current = asyncio.current_task()
+        except RuntimeError:
+            current = None
+        for task in tuple(self._inflight[channel]):
+            if task is not current:
+                task.cancel()
 
     def _clamp(self, command: MotionCommand) -> MotionCommand:
         speed = max(0, min(self.max_speed, command.speed))
@@ -152,14 +210,24 @@ class SafetyWatchdog:
             return replace(command, speed=speed, seconds=seconds)
         return command
 
-    def _cancel_timer(self) -> None:
-        if self._timer_task is not None and not self._timer_task.done():
-            self._timer_task.cancel()
-        self._timer_task = None
+    def _cancel_timer(self, channel: str = "drive") -> None:
+        timer = self._supporting_timer_task if channel == "supporting" else self._timer_task
+        if timer is not None and not timer.done():
+            try:
+                current = asyncio.current_task()
+            except RuntimeError:
+                current = None
+            if timer is not current:
+                timer.cancel()
+        if channel == "supporting":
+            self._supporting_timer_task = None
+        else:
+            self._timer_task = None
 
-    async def _stop_after(self, seconds: float) -> None:
+    async def _stop_after(self, seconds: float, channel: str = "drive") -> None:
         try:
             await asyncio.sleep(seconds)
-            await self.link.stop_all_motors()
+            stop = Action.SUPPORTING_STOP if channel == "supporting" else Action.DRIVE_STOP
+            await self._stop(MotionCommand(stop, "watchdog"))
         except asyncio.CancelledError:
             pass

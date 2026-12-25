@@ -20,6 +20,12 @@ _LABELS = {
         "unbound": "Unbound", "forward": "Forward", "backward": "Backward", "left": "Left",
         "right": "Right", "stop": "Stop", "speed_up": "Speed +", "speed_down": "Speed -",
         "speed": "Set speed", "clear": "Clear bindings", "close": "Close",
+        "supporting_forward": "Arm forward",
+        "supporting_backward": "Arm backward",
+        "supporting_stop": "Arm stop",
+        "supporting_speed_up": "Arm speed +",
+        "supporting_speed_down": "Arm speed -",
+        "supporting_speed": "Set arm speed",
         "button": "Button", "axis": "Axis", "hat": "D-pad", "up": "Up", "down": "Down",
         "saved": "Bindings saved", "save_error": "Could not save bindings",
     },
@@ -33,6 +39,12 @@ _LABELS = {
         "unbound": "Nicht belegt", "forward": "Vorwärts", "backward": "Rückwärts", "left": "Links",
         "right": "Rechts", "stop": "Stopp", "speed_up": "Tempo +", "speed_down": "Tempo -",
         "speed": "Tempo setzen", "clear": "Belegung löschen", "close": "Schließen",
+        "supporting_forward": "Arm vorwärts",
+        "supporting_backward": "Arm rückwärts",
+        "supporting_stop": "Arm stoppen",
+        "supporting_speed_up": "Arm Tempo +",
+        "supporting_speed_down": "Arm Tempo -",
+        "supporting_speed": "Arm Tempo setzen",
         "button": "Taste", "axis": "Achse", "hat": "Steuerkreuz", "up": "Oben", "down": "Unten",
         "saved": "Belegung gespeichert", "save_error": "Belegung konnte nicht gespeichert werden",
     },
@@ -46,6 +58,12 @@ _LABELS = {
         "unbound": "Не назначено", "forward": "Вперёд", "backward": "Назад", "left": "Влево",
         "right": "Вправо", "stop": "Стоп", "speed_up": "Скорость +", "speed_down": "Скорость -",
         "speed": "Установить скорость", "clear": "Очистить настройки", "close": "Закрыть",
+        "supporting_forward": "Манипулятор вперёд",
+        "supporting_backward": "Манипулятор назад",
+        "supporting_stop": "Остановить манипулятор",
+        "supporting_speed_up": "Скорость манипулятора +",
+        "supporting_speed_down": "Скорость манипулятора -",
+        "supporting_speed": "Установить скорость манипулятора",
         "button": "Кнопка", "axis": "Ось", "hat": "Крестовина", "up": "Вверх", "down": "Вниз",
         "saved": "Настройки сохранены", "save_error": "Не удалось сохранить настройки",
     },
@@ -91,10 +109,14 @@ class GamepadDialog(QDialog):
         root.addWidget(self.selected_label)
         self.action_combo = QComboBox()
         self.action_combo.addItem(self.labels["unbound"], None)
-        for action in ("forward", "backward", "left", "right", "stop", "speed_up", "speed_down"):
+        for action in ("forward", "backward", "left", "right", "stop", "speed_up", "speed_down",
+                       "supporting_forward", "supporting_backward", "supporting_stop",
+                       "supporting_speed_up", "supporting_speed_down"):
             self.action_combo.addItem(self.labels[action], action)
         for speed in range(controller.max_speed + 1):
             self.action_combo.addItem(f"{self.labels['speed']} {speed}", f"speed:{speed}")
+        for speed in range(controller.max_speed + 1):
+            self.action_combo.addItem(f"{self.labels['supporting_speed']} {speed}", f"supporting_speed:{speed}")
         self.action_combo.currentIndexChanged.connect(self._bind)
         root.addWidget(self.action_combo)
         footer = QHBoxLayout()

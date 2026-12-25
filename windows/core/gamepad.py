@@ -5,9 +5,14 @@ import os
 from dataclasses import dataclass
 
 from PySide6.QtCore import QObject, QTimer, Signal
+from core.types import SUPPORTING_MOVES
 
 MOVEMENT_ACTIONS = {"forward", "backward", "left", "right"}
-BUTTON_ACTIONS = MOVEMENT_ACTIONS | {"stop", "speed_up", "speed_down"}
+SUPPORTING_MOVEMENT_ACTIONS = {action.value for action in SUPPORTING_MOVES}
+BUTTON_ACTIONS = MOVEMENT_ACTIONS | SUPPORTING_MOVEMENT_ACTIONS | {
+    "stop", "speed_up", "speed_down", "supporting_stop",
+    "supporting_speed_up", "supporting_speed_down",
+}
 
 
 def valid_action(action: object, max_speed: int) -> bool:
@@ -15,7 +20,7 @@ def valid_action(action: object, max_speed: int) -> bool:
         return False
     if action in BUTTON_ACTIONS:
         return True
-    if action.startswith("speed:"):
+    if action.startswith(("speed:", "supporting_speed:")):
         try:
             return 0 <= int(action.split(":", 1)[1]) <= max_speed
         except ValueError:
@@ -104,6 +109,7 @@ class GamepadController(QObject):
     selected_changed = Signal(object)
     input_changed = Signal(str, bool)
     movement_changed = Signal(object)
+    supporting_changed = Signal(object)
     action_requested = Signal(str)
     bindings_changed = Signal()
     error_changed = Signal(str)
@@ -124,7 +130,10 @@ class GamepadController(QObject):
         self.motion_allowed = True
         self._active: set[str] = set()
         self._movement: str | None = None
+        self._supporting: str | None = None
         self._blocked = True
+        self._drive_blocked = False
+        self._supporting_blocked = False
         self._error = ""
         self.timer = QTimer(self)
         self.timer.setInterval(50)
@@ -159,7 +168,21 @@ class GamepadController(QObject):
     def interrupt(self) -> None:
         """Require neutral controls before any new movement after a stop."""
         self._blocked = True
+        self.interrupt_drive()
+        self.interrupt_supporting()
+
+    def interrupt_drive(self) -> None:
+        self._drive_blocked = True
         self._set_movement(None)
+
+    def interrupt_supporting(self) -> None:
+        self._supporting_blocked = True
+        self._set_supporting(None)
+
+    def _set_supporting(self, action: str | None) -> None:
+        if self._supporting != action:
+            self._supporting = action
+            self.supporting_changed.emit(action)
 
     def set_enabled(self, enabled: bool) -> None:
         if self.enabled != enabled:
@@ -238,27 +261,46 @@ class GamepadController(QObject):
             # Unassigned axes can be permanently active on otherwise idle gamepads.
             if not active.intersection(profile):
                 self._blocked = False
+                self._drive_blocked = False
+                self._supporting_blocked = False
             return
         if any(profile.get(control) == "stop" for control in active):
             self.interrupt()
             self.action_requested.emit("stop")
             return
+        supporting_stop = any(profile.get(control) == "supporting_stop" for control in active)
+        if supporting_stop:
+            self.interrupt_supporting()
+            if any(profile.get(control) == "supporting_stop" for control in pressed):
+                self.action_requested.emit("supporting_stop")
         for control in sorted(pressed):
             action = profile.get(control)
-            if action and action not in MOVEMENT_ACTIONS:
+            if action and action not in MOVEMENT_ACTIONS | SUPPORTING_MOVEMENT_ACTIONS | {"supporting_stop"}:
                 self.action_requested.emit(action)
-        movement = None
-        if self.motion_allowed:
-            # A fresh direction wins; releasing it falls back to a still-held direction.
-            directions = sorted(pressed) + sorted(active - pressed)
-            movement = next(
-                (profile[control] for control in directions if profile.get(control) in MOVEMENT_ACTIONS),
-                None,
-            )
-            if not any(profile.get(control) in MOVEMENT_ACTIONS for control in pressed):
-                if self._movement in {profile.get(control) for control in active}:
-                    movement = self._movement
-        self._set_movement(movement)
+        if not any(profile.get(control) in MOVEMENT_ACTIONS for control in active):
+            self._drive_blocked = False
+        if not any(profile.get(control) in SUPPORTING_MOVEMENT_ACTIONS | {"supporting_stop"} for control in active):
+            self._supporting_blocked = False
+        self._set_movement(
+            self._choose_movement(active, pressed, MOVEMENT_ACTIONS, self._movement)
+            if not self._drive_blocked else None
+        )
+        self._set_supporting(
+            self._choose_movement(active, pressed, SUPPORTING_MOVEMENT_ACTIONS, self._supporting)
+            if not self._supporting_blocked else None
+        )
+
+    def _choose_movement(self, active: set[str], pressed: set[str], actions: set[str],
+                         current: str | None) -> str | None:
+        if not self.motion_allowed:
+            return None
+        profile = self.profile
+        fresh = next((profile[key] for key in sorted(pressed) if profile.get(key) in actions), None)
+        if fresh:
+            return fresh
+        if current in {profile.get(key) for key in active}:
+            return current
+        return next((profile[key] for key in sorted(active) if profile.get(key) in actions), None)
 
     def close(self) -> None:
         self.timer.stop()

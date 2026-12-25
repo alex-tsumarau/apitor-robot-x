@@ -24,8 +24,16 @@ class Action(str, Enum):
     LEFT = "left"
     RIGHT = "right"
     STOP = "stop"
+    DRIVE_STOP = "drive_stop"
+    SUPPORTING_FORWARD = "supporting_forward"
+    SUPPORTING_BACKWARD = "supporting_backward"
+    SUPPORTING_STOP = "supporting_stop"
     WAIT = "wait"
     COLOR = "color"
+
+
+SUPPORTING_MOVES = frozenset({Action.SUPPORTING_FORWARD, Action.SUPPORTING_BACKWARD})
+SUPPORTING_ACTIONS = SUPPORTING_MOVES | {Action.SUPPORTING_STOP}
 
 
 class OperatingMode(str, Enum):
