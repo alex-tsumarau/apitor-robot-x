@@ -12,6 +12,7 @@ import logging
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
+import time
 
 from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QKeyEvent
@@ -153,6 +154,9 @@ class MainWindow(QMainWindow):
         self._voice_script_task: asyncio.Task | None = None
         self._held_key_action: Action | None = None
         self._held_key_task: asyncio.Task | None = None
+        self._active_command: MotionCommand | None = None
+        self._active_started_at: float | None = None
+        self._active_duration_s: float | None = None
         self.speed = config.default_speed
         self.invert_drive = bool(config.invert_drive)
         self.avoid_obstacles_all_modes = bool(config.avoid_obstacles_all_modes)
@@ -188,7 +192,7 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ #
     def _build_ui(self) -> None:
         self.setWindowTitle("Robot X Studio")
-        self.resize(480, 640)
+        self.resize(760, 640)
 
         central = QWidget(self)
         self.setCentralWidget(central)
@@ -211,17 +215,38 @@ class MainWindow(QMainWindow):
         self.setStatusBar(QStatusBar(self))
         self.statusBar().showMessage("Ready.")
 
-    def _build_header(self) -> QHBoxLayout:
-        layout = QHBoxLayout()
+    def _build_header(self) -> QVBoxLayout:
+        layout = QVBoxLayout()
+        top_row = QHBoxLayout()
         title = QLabel("<b>Robot X Studio</b>")
         title.setStyleSheet("font-size: 18px;")
-        layout.addWidget(title)
-        layout.addStretch(1)
+        top_row.addWidget(title)
+        top_row.addStretch(1)
         self.status_label = QLabel(_STATE_LABELS[self.link.state])
-        layout.addWidget(self.status_label)
+        top_row.addWidget(self.status_label)
         self.connect_button = QPushButton("Connect")
         self.connect_button.clicked.connect(self._on_connect_clicked)
-        layout.addWidget(self.connect_button)
+        top_row.addWidget(self.connect_button)
+        layout.addLayout(top_row)
+
+        run_row = QHBoxLayout()
+        self.run_action_label = QLabel("Run: idle")
+        self.run_motors_label = QLabel("Motors: —")
+        self.run_speed_label = QLabel("Speed: —")
+        self.run_duration_label = QLabel("Duration: —")
+        self.run_remaining_label = QLabel("Remaining: —")
+        for label in (
+            self.run_action_label,
+            self.run_motors_label,
+            self.run_speed_label,
+            self.run_duration_label,
+            self.run_remaining_label,
+        ):
+            label.setStyleSheet("font-size: 12px;")
+            run_row.addWidget(label)
+        run_row.addStretch(1)
+        layout.addLayout(run_row)
+        self._refresh_running_status()
         return layout
 
     def _build_sensor_panel(self) -> QGroupBox:
@@ -660,10 +685,78 @@ class MainWindow(QMainWindow):
             self._append_console(
                 f"CMD remap source={command.source} {command.action.value}->{mapped.action.value}"
             )
-        return await self.watchdog.submit(mapped)
+        sent = await self.watchdog.submit(mapped)
+        self._track_running_command(mapped, sent=sent)
+        return sent
 
     def _submit_command_task(self, command: MotionCommand) -> None:
         asyncio.ensure_future(self._submit_command(command))
+
+    def _track_running_command(self, command: MotionCommand, *, sent: bool) -> None:
+        if not sent:
+            return
+        if command.action is Action.STOP:
+            self._active_command = None
+            self._active_started_at = None
+            self._active_duration_s = None
+            self._refresh_running_status()
+            return
+
+        self._active_command = command
+        self._active_started_at = time.monotonic()
+        if command.action is Action.WAIT:
+            self._active_duration_s = command.seconds
+        elif command.action in {Action.FORWARD, Action.BACKWARD, Action.LEFT, Action.RIGHT}:
+            self._active_duration_s = (
+                command.seconds if command.seconds is not None else self.config.max_move_seconds
+            )
+        else:
+            self._active_duration_s = None
+        self._refresh_running_status()
+
+    def _format_motor_targets(self, action: Action) -> str:
+        targets = self.motors.motion_targets(action)
+        if not targets:
+            return "—"
+        parts: list[str] = []
+        for motor, direction in targets:
+            parts.append(f"M{motor}:{getattr(direction, 'name', str(direction)).lower()}")
+        return ", ".join(parts)
+
+    def _refresh_running_status(self) -> None:
+        command = self._active_command
+        if command is None:
+            self.run_action_label.setText("Run: idle")
+            self.run_motors_label.setText("Motors: —")
+            self.run_speed_label.setText("Speed: —")
+            self.run_duration_label.setText("Duration: —")
+            self.run_remaining_label.setText("Remaining: —")
+            return
+
+        self.run_action_label.setText(f"Run: {command.action.value}")
+        self.run_motors_label.setText(f"Motors: {self._format_motor_targets(command.action)}")
+        self.run_speed_label.setText(f"Speed: {command.speed}")
+
+        duration = self._active_duration_s
+        if duration is None:
+            self.run_duration_label.setText("Duration: ∞")
+            self.run_remaining_label.setText("Remaining: ∞")
+            return
+
+        self.run_duration_label.setText(f"Duration: {duration:.2f}s")
+        started = self._active_started_at or time.monotonic()
+        remaining = max(0.0, duration - (time.monotonic() - started))
+        self.run_remaining_label.setText(f"Remaining: {remaining:.2f}s")
+
+        if remaining <= 0.0 and command.action in {Action.FORWARD, Action.BACKWARD, Action.LEFT, Action.RIGHT}:
+            self._active_command = None
+            self._active_started_at = None
+            self._active_duration_s = None
+            self.run_action_label.setText("Run: idle")
+            self.run_motors_label.setText("Motors: —")
+            self.run_speed_label.setText("Speed: —")
+            self.run_duration_label.setText("Duration: —")
+            self.run_remaining_label.setText("Remaining: —")
 
     # ------------------------------------------------------------------ #
     # Manual mode
@@ -753,6 +846,7 @@ class MainWindow(QMainWindow):
     def _poll_recognizer(self) -> None:
         if self.recognizer is not None:
             self.recognizer.poll()
+        self._refresh_running_status()
 
     def _on_voice_partial(self, text: str) -> None:
         self.recognized_label.setText(f"«{text}…»")

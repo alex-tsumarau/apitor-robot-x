@@ -85,12 +85,22 @@ class MotorController:
             color = _COLOR_BY_NAME.get((command.color or "off").lower(), Color.OFF)
             await self.link.all_leds(color)
             return
-        if action in _WHEEL_TABLE:
-            forward_left, forward_right = _WHEEL_TABLE[action]
-            left_motor, left_dir, right_motor, right_dir = apitor_profiles.drive_directions(
-                self.profile, forward_left, forward_right
-            )
-            await self.link.run_motor(left_motor, left_dir, command.speed)
-            await self.link.run_motor(right_motor, right_dir, command.speed)
+        targets = self.motion_targets(action)
+        if targets:
+            for motor, direction in targets:
+                await self.link.run_motor(motor, direction, command.speed)
             return
         raise ValueError(f"Unhandled action: {action!r}")
+
+    def motion_targets(self, action: Action) -> list[tuple[int, object]]:
+        """Return motor targets as ``(motor_number, direction)`` for a drive action."""
+        if action not in _WHEEL_TABLE:
+            return []
+        forward_left, forward_right = _WHEEL_TABLE[action]
+        left_motor, left_dir, right_motor, right_dir = apitor_profiles.drive_directions(
+            self.profile, forward_left, forward_right
+        )
+        return [
+            (int(left_motor), left_dir),
+            (int(right_motor), right_dir),
+        ]
