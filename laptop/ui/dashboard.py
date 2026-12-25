@@ -289,6 +289,17 @@ class MainWindow(QMainWindow):
         self.listening_label = QLabel("Not listening")
         row.addWidget(self.listening_label)
         layout.addLayout(row)
+        timing_row = QHBoxLayout()
+        timing_row.addWidget(QLabel("Default move duration (s):"))
+        self.voice_default_seconds_spin = QDoubleSpinBox()
+        self.voice_default_seconds_spin.setDecimals(1)
+        self.voice_default_seconds_spin.setRange(0.1, 10.0)
+        self.voice_default_seconds_spin.setSingleStep(0.1)
+        self.voice_default_seconds_spin.setValue(float(self.config.voice_default_seconds))
+        self.voice_default_seconds_spin.valueChanged.connect(self._on_voice_default_seconds_changed)
+        timing_row.addWidget(self.voice_default_seconds_spin)
+        timing_row.addStretch(1)
+        layout.addLayout(timing_row)
         self.recognized_label = QLabel("«…»")
         self.recognized_label.setWordWrap(True)
         layout.addWidget(self.recognized_label)
@@ -460,6 +471,14 @@ class MainWindow(QMainWindow):
         self._sync_invert_button_label()
         self.config.invert_drive = checked
         self._append_console(f"Drive direction inversion={'ON' if checked else 'OFF'}")
+        try:
+            self.config.save()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Failed to persist config: %s", exc)
+
+    def _on_voice_default_seconds_changed(self, value: float) -> None:
+        self.config.voice_default_seconds = float(value)
+        self._append_console(f"Voice default move duration={self.config.voice_default_seconds:.1f}s")
         try:
             self.config.save()
         except Exception as exc:  # noqa: BLE001

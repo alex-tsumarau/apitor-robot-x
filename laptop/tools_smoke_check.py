@@ -81,6 +81,7 @@ async def run_checks(window: MainWindow) -> None:
     cmd_stop = window.interpreter.parse("please stop now")
     script = window.interpreter.parse_script("forward 2 sec then right 2 sec")
     compact_script = window.interpreter.parse_script("forward left stop")
+    window._on_voice_default_seconds_changed(2.4)
     defaulted = window._apply_voice_default_duration(
         MotionCommand(action=Action.FORWARD, source="voice", speed=6, seconds=None)
     )
@@ -102,7 +103,8 @@ async def run_checks(window: MainWindow) -> None:
     assert script[0].action is Action.FORWARD and script[0].seconds == 2.0
     assert script[1].action is Action.RIGHT and script[1].seconds == 2.0
     assert [cmd.action for cmd in compact_script] == [Action.FORWARD, Action.LEFT, Action.STOP]
-    assert defaulted.seconds == window.config.voice_default_seconds
+    assert defaulted.seconds == 2.4
+    assert window.config.voice_default_seconds == 2.4
     assert turn_defaulted.seconds == window.config.voice_default_turn_seconds * window.turn_friction_coeff
     assert window.interpreter.is_autonomous_request("Робот, объезжай препятствия")
 
