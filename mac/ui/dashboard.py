@@ -125,6 +125,9 @@ _UI_LABELS: dict[str, dict[str, str]] = {
         "sensor_left": "🧭 S1 Left",
         "sensor_right": "🧭 S2 Right",
         "sensor_color": "🎨 Color",
+        "sensor_s1_short": "🧭 S1",
+        "sensor_s2_short": "🧭 S2",
+        "sensor_col_short": "🎨 COL",
         "mode": "Operating mode",
         "mode_offline": "Offline",
         "mode_online": "Requires internet",
@@ -172,6 +175,9 @@ _UI_LABELS: dict[str, dict[str, str]] = {
         "sensor_left": "🧭 S1 Links",
         "sensor_right": "🧭 S2 Rechts",
         "sensor_color": "🎨 Farbe",
+        "sensor_s1_short": "🧭 S1",
+        "sensor_s2_short": "🧭 S2",
+        "sensor_col_short": "🎨 FARBE",
         "mode": "Betriebsmodus",
         "mode_offline": "Offline",
         "mode_online": "Internet erforderlich",
@@ -219,6 +225,9 @@ _UI_LABELS: dict[str, dict[str, str]] = {
         "sensor_left": "🧭 S1 Левый",
         "sensor_right": "🧭 S2 Правый",
         "sensor_color": "🎨 Цвет",
+        "sensor_s1_short": "🧭 S1",
+        "sensor_s2_short": "🧭 S2",
+        "sensor_col_short": "🎨 ЦВЕТ",
         "mode": "Режим работы",
         "mode_offline": "Офлайн",
         "mode_online": "Нужен интернет",
@@ -406,6 +415,9 @@ class MainWindow(QMainWindow):
         self.left_sensor_title.setText(self._t("sensor_left"))
         self.right_sensor_title.setText(self._t("sensor_right"))
         self.color_sensor_title.setText(self._t("sensor_color"))
+        self.top_sensor_left_label.setText(f"{self._t('sensor_s1_short')}: —")
+        self.top_sensor_right_label.setText(f"{self._t('sensor_s2_short')}: —")
+        self.top_sensor_color_label.setText(f"{self._t('sensor_col_short')}: —")
         self.mode_panel.setTitle(self._t("mode"))
         self.speed_panel.setTitle(self._t("motor_speed"))
         self.voice_panel.setTitle(self._t("voice"))
@@ -461,7 +473,7 @@ class MainWindow(QMainWindow):
 
         root.addLayout(self._build_header())
         self.sensor_panel = self._build_sensor_panel()
-        root.addWidget(self.sensor_panel)
+        self.sensor_panel.setVisible(False)
         self.mode_panel = self._build_mode_panel()
         root.addWidget(self.mode_panel)
         self.speed_panel = self._build_speed_panel()
@@ -527,6 +539,20 @@ class MainWindow(QMainWindow):
             run_row.addWidget(label)
         run_row.addStretch(1)
         layout.addLayout(run_row)
+
+        sensor_row = QHBoxLayout()
+        self.top_sensor_left_label = QLabel("🧭 S1: —")
+        self.top_sensor_right_label = QLabel("🧭 S2: —")
+        self.top_sensor_color_label = QLabel("🎨 COL: —")
+        for label in (
+            self.top_sensor_left_label,
+            self.top_sensor_right_label,
+            self.top_sensor_color_label,
+        ):
+            label.setStyleSheet("font-size: 12px;")
+            sensor_row.addWidget(label)
+        sensor_row.addStretch(1)
+        layout.addLayout(sensor_row)
         self._refresh_running_status()
         return layout
 
@@ -751,10 +777,11 @@ class MainWindow(QMainWindow):
 
         needs_internet = MODE_REQUIRES_INTERNET[mode]
         self.mode_hint_label.setText(self._t("mode_online") if needs_internet else self._t("mode_offline"))
-        self.manual_panel.setVisible(mode == OperatingMode.MANUAL)
-        self.voice_panel.setVisible(mode != OperatingMode.MANUAL)
+        manual_allowed = mode in {OperatingMode.MANUAL, OperatingMode.VOICE}
+        self.manual_panel.setVisible(manual_allowed)
+        self.voice_panel.setVisible(True)
         self.ai_panel.setVisible(mode == OperatingMode.AI_PROGRAMMING)
-        if mode != OperatingMode.MANUAL:
+        if not manual_allowed:
             self._stop_keyboard_hold(send_stop=True)
 
         if mode in _VOICE_ACTIVE_MODES:
@@ -814,6 +841,18 @@ class MainWindow(QMainWindow):
         self.right_sensor_value.setText(str(reading.s2) if reading.s2 is not None else "—")
         self.color_sensor_value.setText(
             f"COL {reading.color}" if reading.color is not None else "COL —"
+        )
+        left_val = str(reading.s1) if reading.s1 is not None else "—"
+        right_val = str(reading.s2) if reading.s2 is not None else "—"
+        color_val = str(reading.color) if reading.color is not None else "—"
+        self.top_sensor_left_label.setText(
+            f"{self._t('sensor_s1_short')}: {self._distance_to_emoji(reading.s1)} {left_val}"
+        )
+        self.top_sensor_right_label.setText(
+            f"{self._t('sensor_s2_short')}: {self._distance_to_emoji(reading.s2)} {right_val}"
+        )
+        self.top_sensor_color_label.setText(
+            f"{self._t('sensor_col_short')}: {self._color_index_to_emoji(reading.color)} {color_val}"
         )
         self._set_dot_style(self.left_sensor_dot, self._distance_to_color(reading.s1))
         self._set_dot_style(self.right_sensor_dot, self._distance_to_color(reading.s2))
@@ -887,6 +926,18 @@ class MainWindow(QMainWindow):
         return "#27ae60"
 
     @staticmethod
+    def _distance_to_emoji(value: int | None) -> str:
+        if value is None:
+            return "⚪"
+        if value in {0, 1}:
+            return "🔴" if value == 0 else "🟢"
+        if value <= _VOICE_OBSTACLE_DISTANCE_CM:
+            return "🔴"
+        if value <= 10:
+            return "🟠"
+        return "🟢"
+
+    @staticmethod
     def _color_index_to_color(value: int | None) -> str:
         color_map = {
             1: "#e74c3c",
@@ -898,6 +949,19 @@ class MainWindow(QMainWindow):
             7: "#ffffff",
         }
         return color_map.get(value, "#7f8c8d")
+
+    @staticmethod
+    def _color_index_to_emoji(value: int | None) -> str:
+        color_map = {
+            1: "🔴",
+            2: "🟠",
+            3: "🟡",
+            4: "🟢",
+            5: "🔵",
+            6: "🟣",
+            7: "⚪",
+        }
+        return color_map.get(value, "⚫")
 
     # ------------------------------------------------------------------ #
     # Speed
@@ -1341,7 +1405,7 @@ class MainWindow(QMainWindow):
             event.accept()
             return True
 
-        if self.mode == OperatingMode.MANUAL:
+        if self.mode in {OperatingMode.MANUAL, OperatingMode.VOICE}:
             action = _KEYBOARD_ACTIONS.get(key)
             if action is not None:
                 self._start_keyboard_hold(action)
@@ -1355,7 +1419,7 @@ class MainWindow(QMainWindow):
             event.accept()
             return True
 
-        if self.mode == OperatingMode.MANUAL:
+        if self.mode in {OperatingMode.MANUAL, OperatingMode.VOICE}:
             action = _KEYBOARD_ACTIONS.get(event.key())
             if action is not None and self._held_key_action is action:
                 self._stop_keyboard_hold(send_stop=True)
