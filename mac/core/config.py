@@ -21,6 +21,7 @@ _GUESSED_SENSOR_BYTE_MAP = {"s1_index": 5, "s2_index": 6, "color_index": None}
 
 _DEFAULTS: dict = {
     "language": "de",
+    "ui_language": "en",
     "available_languages": ["en", "ru", "de"],
     "robot_product": "x",
     "robot_name_filter": "x",
@@ -55,6 +56,7 @@ _DEFAULTS: dict = {
 @dataclass
 class AppConfig:
     language: str = "de"
+    ui_language: str = "en"
     available_languages: list[str] = field(default_factory=lambda: ["en", "ru", "de"])
     robot_product: str = "x"
     robot_name_filter: str = "x"

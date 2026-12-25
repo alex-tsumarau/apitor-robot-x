@@ -57,21 +57,199 @@ from voice.recognizer import VoiceRecognizer, load_model
 
 log = logging.getLogger(__name__)
 
-_MODE_LABELS: dict[OperatingMode, str] = {
-    OperatingMode.VOICE: "Voice control",
-    OperatingMode.AUTONOMOUS: "Autonomous driving",
-    OperatingMode.LINE_FOLLOWING: "Line following",
-    OperatingMode.COLOR_REACTION: "Color reaction",
-    OperatingMode.AI_PROGRAMMING: "AI programming",
-    OperatingMode.MANUAL: "Manual",
+_MODE_LABELS_I18N: dict[str, dict[OperatingMode, str]] = {
+    "en": {
+        OperatingMode.VOICE: "Voice control",
+        OperatingMode.AUTONOMOUS: "Autonomous driving",
+        OperatingMode.LINE_FOLLOWING: "Line following",
+        OperatingMode.COLOR_REACTION: "Color reaction",
+        OperatingMode.AI_PROGRAMMING: "AI programming",
+        OperatingMode.MANUAL: "Manual",
+    },
+    "de": {
+        OperatingMode.VOICE: "Sprachsteuerung",
+        OperatingMode.AUTONOMOUS: "Autonomes Fahren",
+        OperatingMode.LINE_FOLLOWING: "Linienverfolgung",
+        OperatingMode.COLOR_REACTION: "Farbreaktion",
+        OperatingMode.AI_PROGRAMMING: "AI-Programmierung",
+        OperatingMode.MANUAL: "Manuell",
+    },
+    "ru": {
+        OperatingMode.VOICE: "Голосовое управление",
+        OperatingMode.AUTONOMOUS: "Автономное движение",
+        OperatingMode.LINE_FOLLOWING: "Следование по линии",
+        OperatingMode.COLOR_REACTION: "Реакция на цвет",
+        OperatingMode.AI_PROGRAMMING: "AI-программирование",
+        OperatingMode.MANUAL: "Ручной режим",
+    },
 }
 
-_STATE_LABELS: dict[ConnectionState, str] = {
-    ConnectionState.DISCONNECTED: "Disconnected",
-    ConnectionState.SCANNING: "Scanning…",
-    ConnectionState.CONNECTING: "Connecting…",
-    ConnectionState.CONNECTED: "Connected",
-    ConnectionState.ERROR: "Error",
+_STATE_LABELS_I18N: dict[str, dict[ConnectionState, str]] = {
+    "en": {
+        ConnectionState.DISCONNECTED: "Disconnected",
+        ConnectionState.SCANNING: "Scanning…",
+        ConnectionState.CONNECTING: "Connecting…",
+        ConnectionState.CONNECTED: "Connected",
+        ConnectionState.ERROR: "Error",
+    },
+    "de": {
+        ConnectionState.DISCONNECTED: "Getrennt",
+        ConnectionState.SCANNING: "Suche…",
+        ConnectionState.CONNECTING: "Verbinde…",
+        ConnectionState.CONNECTED: "Verbunden",
+        ConnectionState.ERROR: "Fehler",
+    },
+    "ru": {
+        ConnectionState.DISCONNECTED: "Отключено",
+        ConnectionState.SCANNING: "Сканирование…",
+        ConnectionState.CONNECTING: "Подключение…",
+        ConnectionState.CONNECTED: "Подключено",
+        ConnectionState.ERROR: "Ошибка",
+    },
+}
+
+_UI_LABELS: dict[str, dict[str, str]] = {
+    "en": {
+        "window_title": "Robot X Studio",
+        "title": "Robot X Studio",
+        "ui_lang": "UI",
+        "connect": "Connect",
+        "disconnect": "Disconnect",
+        "run_action_idle": "🤖 Action: idle",
+        "run_action": "🤖 Action",
+        "run_motors": "⚙️ Motors",
+        "run_speed": "🚀 Speed",
+        "run_duration": "⏱ Duration",
+        "run_remaining": "⌛ Left",
+        "sensors": "Sensors",
+        "sensor_left": "🧭 S1 Left",
+        "sensor_right": "🧭 S2 Right",
+        "sensor_color": "🎨 Color",
+        "mode": "Operating mode",
+        "mode_offline": "Offline",
+        "mode_online": "Requires internet",
+        "avoid_front": "Avoid front obstacles in all modes",
+        "motor_speed": "Motor speed",
+        "turn_friction": "Turn friction coeff",
+        "invert_on": "Invert Drive: ON",
+        "invert_off": "Invert Drive: OFF",
+        "voice": "Voice control",
+        "voice_lang": "Language:",
+        "voice_not_listening": "Not listening",
+        "voice_listening": "Listening…",
+        "voice_default_duration": "Default move duration (s):",
+        "manual": "Manual control",
+        "manual_forward": "▲ Forward",
+        "manual_backward": "▼ Backward",
+        "manual_left": "◀ Left",
+        "manual_right": "▶ Right",
+        "manual_stop": "STOP",
+        "manual_hint": "Keyboard: ↑ ↓ ← → or W A S D (hold to move), Space/Esc = STOP",
+        "ai": "AI programming (requires internet)",
+        "ai_placeholder": "e.g. 'drive forward for two seconds, then turn right'",
+        "ai_run": "Run",
+        "resume": "Resume",
+        "emergency": "EMERGENCY STOP",
+        "console": "Developer console",
+        "console_clear": "Clear",
+        "console_show": "Console ▸",
+        "console_hide": "Console ▾",
+        "mode_status": "Mode",
+    },
+    "de": {
+        "window_title": "Robot X Studio",
+        "title": "Robot X Studio",
+        "ui_lang": "UI",
+        "connect": "Verbinden",
+        "disconnect": "Trennen",
+        "run_action_idle": "🤖 Aktion: inaktiv",
+        "run_action": "🤖 Aktion",
+        "run_motors": "⚙️ Motoren",
+        "run_speed": "🚀 Tempo",
+        "run_duration": "⏱ Dauer",
+        "run_remaining": "⌛ Rest",
+        "sensors": "Sensoren",
+        "sensor_left": "🧭 S1 Links",
+        "sensor_right": "🧭 S2 Rechts",
+        "sensor_color": "🎨 Farbe",
+        "mode": "Betriebsmodus",
+        "mode_offline": "Offline",
+        "mode_online": "Internet erforderlich",
+        "avoid_front": "Front-Hindernisse in allen Modi vermeiden",
+        "motor_speed": "Motorgeschwindigkeit",
+        "turn_friction": "Drehreibungsfaktor",
+        "invert_on": "Antrieb invertieren: EIN",
+        "invert_off": "Antrieb invertieren: AUS",
+        "voice": "Sprachsteuerung",
+        "voice_lang": "Sprache:",
+        "voice_not_listening": "Nicht zuhören",
+        "voice_listening": "Höre zu…",
+        "voice_default_duration": "Standard-Fahrdauer (s):",
+        "manual": "Manuelle Steuerung",
+        "manual_forward": "▲ Vorwärts",
+        "manual_backward": "▼ Rückwärts",
+        "manual_left": "◀ Links",
+        "manual_right": "▶ Rechts",
+        "manual_stop": "STOPP",
+        "manual_hint": "Tastatur: ↑ ↓ ← → oder W A S D (halten), Leertaste/Esc = STOPP",
+        "ai": "AI-Programmierung (Internet erforderlich)",
+        "ai_placeholder": "z. B. 'fahre zwei Sekunden vorwärts und dann rechts'",
+        "ai_run": "Start",
+        "resume": "Fortsetzen",
+        "emergency": "NOT-STOPP",
+        "console": "Entwicklerkonsole",
+        "console_clear": "Leeren",
+        "console_show": "Konsole ▸",
+        "console_hide": "Konsole ▾",
+        "mode_status": "Modus",
+    },
+    "ru": {
+        "window_title": "Robot X Studio",
+        "title": "Robot X Studio",
+        "ui_lang": "UI",
+        "connect": "Подключить",
+        "disconnect": "Отключить",
+        "run_action_idle": "🤖 Действие: ожидание",
+        "run_action": "🤖 Действие",
+        "run_motors": "⚙️ Моторы",
+        "run_speed": "🚀 Скорость",
+        "run_duration": "⏱ Длительность",
+        "run_remaining": "⌛ Осталось",
+        "sensors": "Сенсоры",
+        "sensor_left": "🧭 S1 Левый",
+        "sensor_right": "🧭 S2 Правый",
+        "sensor_color": "🎨 Цвет",
+        "mode": "Режим работы",
+        "mode_offline": "Офлайн",
+        "mode_online": "Нужен интернет",
+        "avoid_front": "Избегать препятствий спереди во всех режимах",
+        "motor_speed": "Скорость моторов",
+        "turn_friction": "Коэф. поворота",
+        "invert_on": "Инверсия движения: ВКЛ",
+        "invert_off": "Инверсия движения: ВЫКЛ",
+        "voice": "Голосовое управление",
+        "voice_lang": "Язык:",
+        "voice_not_listening": "Не слушает",
+        "voice_listening": "Слушает…",
+        "voice_default_duration": "Длительность по умолчанию (с):",
+        "manual": "Ручное управление",
+        "manual_forward": "▲ Вперёд",
+        "manual_backward": "▼ Назад",
+        "manual_left": "◀ Влево",
+        "manual_right": "▶ Вправо",
+        "manual_stop": "СТОП",
+        "manual_hint": "Клавиатура: ↑ ↓ ← → или W A S D (удерживать), Пробел/Esc = СТОП",
+        "ai": "AI-программирование (нужен интернет)",
+        "ai_placeholder": "напр. 'вперёд 2 секунды, потом направо'",
+        "ai_run": "Старт",
+        "resume": "Продолжить",
+        "emergency": "АВАРИЙНЫЙ СТОП",
+        "console": "Консоль разработчика",
+        "console_clear": "Очистить",
+        "console_show": "Консоль ▸",
+        "console_hide": "Консоль ▾",
+        "mode_status": "Режим",
+    },
 }
 
 # Modes where a spoken "stop" should still preempt whatever is running, even
@@ -118,6 +296,9 @@ class MainWindow(QMainWindow):
         self.config = config
         self.simulate = simulate
         self.mode = start_mode
+        self.ui_language = (
+            config.ui_language if getattr(config, "ui_language", "en") in _UI_LABELS else "en"
+        )
 
         self.link: RobotLinkBase = (
             SimulatedRobotLink(config.robot_product)
@@ -175,7 +356,7 @@ class MainWindow(QMainWindow):
             app.installEventFilter(self)
         self._append_console(
             f"Startup ({'simulation' if self.simulate else 'bluetooth'}) "
-            f"mode={_MODE_LABELS[start_mode]}"
+            f"mode={self._mode_label(start_mode)}"
         )
 
         self._poll_timer = QTimer(self)
@@ -187,11 +368,96 @@ class MainWindow(QMainWindow):
         self._refresh_safety_ui()
         self._on_link_state(self.link.state, None)
 
+    def _t(self, key: str) -> str:
+        return _UI_LABELS.get(self.ui_language, _UI_LABELS["en"]).get(
+            key, _UI_LABELS["en"].get(key, key)
+        )
+
+    def _mode_label(self, mode: OperatingMode) -> str:
+        return _MODE_LABELS_I18N.get(self.ui_language, _MODE_LABELS_I18N["en"]).get(
+            mode, _MODE_LABELS_I18N["en"][mode]
+        )
+
+    def _state_label(self, state: ConnectionState) -> str:
+        return _STATE_LABELS_I18N.get(self.ui_language, _STATE_LABELS_I18N["en"]).get(
+            state, _STATE_LABELS_I18N["en"][state]
+        )
+
+    def _on_ui_language_changed(self, _index: int) -> None:
+        code = self.ui_lang_combo.currentData()
+        if not isinstance(code, str) or code not in _UI_LABELS or code == self.ui_language:
+            return
+        self.ui_language = code
+        self.config.ui_language = code
+        try:
+            self.config.save()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Failed to persist config: %s", exc)
+        self._apply_ui_language()
+
+    def _toggle_console_panel(self) -> None:
+        self.console_panel.setVisible(not self.console_panel.isVisible())
+        self._sync_console_toggle_button()
+
+    def _sync_console_toggle_button(self) -> None:
+        self.console_toggle_button.setText(
+            self._t("console_hide") if self.console_panel.isVisible() else self._t("console_show")
+        )
+
+    def _apply_ui_language(self) -> None:
+        self.setWindowTitle(self._t("window_title"))
+        self.title_label.setText(f"<b>{self._t('title')}</b>")
+        self.ui_lang_title_label.setText(self._t("ui_lang"))
+        self.sensor_panel.setTitle(self._t("sensors"))
+        self.left_sensor_title.setText(self._t("sensor_left"))
+        self.right_sensor_title.setText(self._t("sensor_right"))
+        self.color_sensor_title.setText(self._t("sensor_color"))
+        self.mode_panel.setTitle(self._t("mode"))
+        self.speed_panel.setTitle(self._t("motor_speed"))
+        self.voice_panel.setTitle(self._t("voice"))
+        self.manual_panel.setTitle(self._t("manual"))
+        self.ai_panel.setTitle(self._t("ai"))
+        self.console_panel.setTitle(self._t("console"))
+        self.mode_hint_label.setText(
+            self._t("mode_online") if MODE_REQUIRES_INTERNET[self.mode] else self._t("mode_offline")
+        )
+        self.avoid_all_modes_checkbox.setText(self._t("avoid_front"))
+        self.turn_friction_title_label.setText(self._t("turn_friction"))
+        self.voice_language_title_label.setText(self._t("voice_lang"))
+        self.listening_label.setText(self._t("voice_not_listening"))
+        self.voice_default_seconds_title_label.setText(self._t("voice_default_duration"))
+        self.manual_forward_button.setText(self._t("manual_forward"))
+        self.manual_backward_button.setText(self._t("manual_backward"))
+        self.manual_left_button.setText(self._t("manual_left"))
+        self.manual_right_button.setText(self._t("manual_right"))
+        self.manual_stop_button.setText(self._t("manual_stop"))
+        self.keyboard_hint_label.setText(self._t("manual_hint"))
+        self.ai_instruction.setPlaceholderText(self._t("ai_placeholder"))
+        self.ai_run_button.setText(self._t("ai_run"))
+        self.resume_button.setText(self._t("resume"))
+        self.emergency_button.setText(self._t("emergency"))
+        self.console_clear_button.setText(self._t("console_clear"))
+        self.connect_button.setText(
+            self._t("disconnect") if self.link.state == ConnectionState.CONNECTED else self._t("connect")
+        )
+        self.status_label.setText(self._state_label(self.link.state))
+
+        self.mode_combo.blockSignals(True)
+        for i in range(self.mode_combo.count()):
+            mode = self.mode_combo.itemData(i)
+            if isinstance(mode, OperatingMode):
+                self.mode_combo.setItemText(i, self._mode_label(mode))
+        self.mode_combo.blockSignals(False)
+
+        self._sync_console_toggle_button()
+        self._sync_invert_button_label()
+        self._refresh_running_status()
+
     # ------------------------------------------------------------------ #
     # UI construction
     # ------------------------------------------------------------------ #
     def _build_ui(self) -> None:
-        self.setWindowTitle("Robot X Studio")
+        self.setWindowTitle(self._t("window_title"))
         self.resize(480, 640)
 
         central = QWidget(self)
@@ -199,9 +465,12 @@ class MainWindow(QMainWindow):
         root = QVBoxLayout(central)
 
         root.addLayout(self._build_header())
-        root.addWidget(self._build_sensor_panel())
-        root.addWidget(self._build_mode_panel())
-        root.addWidget(self._build_speed_panel())
+        self.sensor_panel = self._build_sensor_panel()
+        root.addWidget(self.sensor_panel)
+        self.mode_panel = self._build_mode_panel()
+        root.addWidget(self.mode_panel)
+        self.speed_panel = self._build_speed_panel()
+        root.addWidget(self.speed_panel)
         self.voice_panel = self._build_voice_panel()
         root.addWidget(self.voice_panel)
         self.manual_panel = self._build_manual_panel()
@@ -209,32 +478,48 @@ class MainWindow(QMainWindow):
         self.ai_panel = self._build_ai_panel()
         root.addWidget(self.ai_panel)
         self.console_panel = self._build_console_panel()
+        self.console_panel.setVisible(False)
         root.addWidget(self.console_panel)
         root.addLayout(self._build_safety_panel())
 
         self.setStatusBar(QStatusBar(self))
         self.statusBar().showMessage("Ready.")
+        self._apply_ui_language()
 
     def _build_header(self) -> QVBoxLayout:
         layout = QVBoxLayout()
         top_row = QHBoxLayout()
-        title = QLabel("<b>Robot X Studio</b>")
-        title.setStyleSheet("font-size: 18px;")
-        top_row.addWidget(title)
+        self.title_label = QLabel(f"<b>{self._t('title')}</b>")
+        self.title_label.setStyleSheet("font-size: 18px;")
+        top_row.addWidget(self.title_label)
         top_row.addStretch(1)
-        self.status_label = QLabel(_STATE_LABELS[self.link.state])
+        self.status_label = QLabel(self._state_label(self.link.state))
         top_row.addWidget(self.status_label)
-        self.connect_button = QPushButton("Connect")
+        self.ui_lang_title_label = QLabel(self._t("ui_lang"))
+        top_row.addWidget(self.ui_lang_title_label)
+        self.ui_lang_combo = QComboBox()
+        self.ui_lang_combo.addItem("EN", "en")
+        self.ui_lang_combo.addItem("DE", "de")
+        self.ui_lang_combo.addItem("RU", "ru")
+        ui_idx = self.ui_lang_combo.findData(self.ui_language)
+        if ui_idx >= 0:
+            self.ui_lang_combo.setCurrentIndex(ui_idx)
+        self.ui_lang_combo.currentIndexChanged.connect(self._on_ui_language_changed)
+        top_row.addWidget(self.ui_lang_combo)
+        self.connect_button = QPushButton(self._t("connect"))
         self.connect_button.clicked.connect(self._on_connect_clicked)
         top_row.addWidget(self.connect_button)
+        self.console_toggle_button = QPushButton(self._t("console_show"))
+        self.console_toggle_button.clicked.connect(self._toggle_console_panel)
+        top_row.addWidget(self.console_toggle_button)
         layout.addLayout(top_row)
 
         run_row = QHBoxLayout()
-        self.run_action_label = QLabel("🤖 Action: idle")
-        self.run_motors_label = QLabel("⚙️ Motors: —")
-        self.run_speed_label = QLabel("🚀 Speed: —")
-        self.run_duration_label = QLabel("⏱ Duration: —")
-        self.run_remaining_label = QLabel("⌛ Left: —")
+        self.run_action_label = QLabel(self._t("run_action_idle"))
+        self.run_motors_label = QLabel(f"{self._t('run_motors')}: —")
+        self.run_speed_label = QLabel(f"{self._t('run_speed')}: —")
+        self.run_duration_label = QLabel(f"{self._t('run_duration')}: —")
+        self.run_remaining_label = QLabel(f"{self._t('run_remaining')}: —")
         for label in (
             self.run_action_label,
             self.run_motors_label,
@@ -250,9 +535,9 @@ class MainWindow(QMainWindow):
         return layout
 
     def _build_sensor_panel(self) -> QGroupBox:
-        box = QGroupBox("Sensors")
+        box = QGroupBox(self._t("sensors"))
         layout = QHBoxLayout(box)
-        self.left_sensor_title = QLabel("🧭 S1 Left")
+        self.left_sensor_title = QLabel(self._t("sensor_left"))
         self.left_sensor_dot = QLabel("●")
         self.left_sensor_value = QLabel("—")
         self._set_dot_style(self.left_sensor_dot, "#7f8c8d")
@@ -264,7 +549,7 @@ class MainWindow(QMainWindow):
         left_col.addWidget(self.left_sensor_dot)
         left_col.addWidget(self.left_sensor_value)
 
-        self.right_sensor_title = QLabel("🧭 S2 Right")
+        self.right_sensor_title = QLabel(self._t("sensor_right"))
         self.right_sensor_dot = QLabel("●")
         self.right_sensor_value = QLabel("—")
         self._set_dot_style(self.right_sensor_dot, "#7f8c8d")
@@ -276,7 +561,7 @@ class MainWindow(QMainWindow):
         right_col.addWidget(self.right_sensor_dot)
         right_col.addWidget(self.right_sensor_value)
 
-        self.color_sensor_title = QLabel("🎨 Color")
+        self.color_sensor_title = QLabel(self._t("sensor_color"))
         self.color_sensor_dot = QLabel("●")
         self.color_sensor_value = QLabel("COL —")
         self._set_dot_style(self.color_sensor_dot, "#7f8c8d")
@@ -294,25 +579,25 @@ class MainWindow(QMainWindow):
         return box
 
     def _build_mode_panel(self) -> QGroupBox:
-        box = QGroupBox("Operating mode")
+        box = QGroupBox(self._t("mode"))
         layout = QVBoxLayout(box)
         row = QHBoxLayout()
         self.mode_combo = QComboBox()
         for mode in OperatingMode:
-            self.mode_combo.addItem(_MODE_LABELS[mode], mode)
+            self.mode_combo.addItem(self._mode_label(mode), mode)
         self.mode_combo.currentIndexChanged.connect(self._on_mode_combo_changed)
         row.addWidget(self.mode_combo)
-        self.mode_hint_label = QLabel("Offline")
+        self.mode_hint_label = QLabel(self._t("mode_offline"))
         row.addWidget(self.mode_hint_label)
         layout.addLayout(row)
-        self.avoid_all_modes_checkbox = QCheckBox("Avoid front obstacles in all modes")
+        self.avoid_all_modes_checkbox = QCheckBox(self._t("avoid_front"))
         self.avoid_all_modes_checkbox.setChecked(self.avoid_obstacles_all_modes)
         self.avoid_all_modes_checkbox.toggled.connect(self._on_avoid_obstacles_all_modes_toggled)
         layout.addWidget(self.avoid_all_modes_checkbox)
         return box
 
     def _build_speed_panel(self) -> QGroupBox:
-        box = QGroupBox("Motor speed")
+        box = QGroupBox(self._t("motor_speed"))
         layout = QVBoxLayout(box)
         top_row = QHBoxLayout()
         self.speed_slider = QSlider(Qt.Orientation.Horizontal)
@@ -332,7 +617,8 @@ class MainWindow(QMainWindow):
         layout.addLayout(top_row)
 
         friction_row = QHBoxLayout()
-        friction_row.addWidget(QLabel("Turn friction coeff"))
+        self.turn_friction_title_label = QLabel(self._t("turn_friction"))
+        friction_row.addWidget(self.turn_friction_title_label)
         self.turn_friction_spin = QDoubleSpinBox()
         self.turn_friction_spin.setDecimals(2)
         self.turn_friction_spin.setRange(0.5, 2.5)
@@ -354,10 +640,11 @@ class MainWindow(QMainWindow):
         return box
 
     def _build_voice_panel(self) -> QGroupBox:
-        box = QGroupBox("Voice control")
+        box = QGroupBox(self._t("voice"))
         layout = QVBoxLayout(box)
         row = QHBoxLayout()
-        row.addWidget(QLabel("Language:"))
+        self.voice_language_title_label = QLabel(self._t("voice_lang"))
+        row.addWidget(self.voice_language_title_label)
         self.lang_combo = QComboBox()
         for lang in self.config.available_languages:
             self.lang_combo.addItem(lang.upper(), lang)
@@ -366,11 +653,12 @@ class MainWindow(QMainWindow):
             self.lang_combo.setCurrentIndex(idx)
         self.lang_combo.currentIndexChanged.connect(self._on_language_changed)
         row.addWidget(self.lang_combo)
-        self.listening_label = QLabel("Not listening")
+        self.listening_label = QLabel(self._t("voice_not_listening"))
         row.addWidget(self.listening_label)
         layout.addLayout(row)
         timing_row = QHBoxLayout()
-        timing_row.addWidget(QLabel("Default move duration (s):"))
+        self.voice_default_seconds_title_label = QLabel(self._t("voice_default_duration"))
+        timing_row.addWidget(self.voice_default_seconds_title_label)
         self.voice_default_seconds_spin = QDoubleSpinBox()
         self.voice_default_seconds_spin.setDecimals(1)
         self.voice_default_seconds_spin.setRange(0.1, 10.0)
@@ -386,38 +674,36 @@ class MainWindow(QMainWindow):
         return box
 
     def _build_manual_panel(self) -> QGroupBox:
-        box = QGroupBox("Manual control")
+        box = QGroupBox(self._t("manual"))
         grid = QGridLayout(box)
-        forward = QPushButton("▲ Forward")
-        backward = QPushButton("▼ Backward")
-        left = QPushButton("◀ Left")
-        right = QPushButton("▶ Right")
-        stop = QPushButton("STOP")
-        forward.clicked.connect(lambda: self._submit_manual(Action.FORWARD))
-        backward.clicked.connect(lambda: self._submit_manual(Action.BACKWARD))
-        left.clicked.connect(lambda: self._submit_manual(Action.LEFT))
-        right.clicked.connect(lambda: self._submit_manual(Action.RIGHT))
-        stop.clicked.connect(lambda: self._submit_manual(Action.STOP))
-        grid.addWidget(forward, 0, 1)
-        grid.addWidget(left, 1, 0)
-        grid.addWidget(stop, 1, 1)
-        grid.addWidget(right, 1, 2)
-        grid.addWidget(backward, 2, 1)
-        keyboard_hint = QLabel("Keyboard: ↑ ↓ ← → or W A S D (hold to move), Space/Esc = STOP")
-        keyboard_hint.setWordWrap(True)
-        grid.addWidget(keyboard_hint, 3, 0, 1, 3)
+        self.manual_forward_button = QPushButton(self._t("manual_forward"))
+        self.manual_backward_button = QPushButton(self._t("manual_backward"))
+        self.manual_left_button = QPushButton(self._t("manual_left"))
+        self.manual_right_button = QPushButton(self._t("manual_right"))
+        self.manual_stop_button = QPushButton(self._t("manual_stop"))
+        self.manual_forward_button.clicked.connect(lambda: self._submit_manual(Action.FORWARD))
+        self.manual_backward_button.clicked.connect(lambda: self._submit_manual(Action.BACKWARD))
+        self.manual_left_button.clicked.connect(lambda: self._submit_manual(Action.LEFT))
+        self.manual_right_button.clicked.connect(lambda: self._submit_manual(Action.RIGHT))
+        self.manual_stop_button.clicked.connect(lambda: self._submit_manual(Action.STOP))
+        grid.addWidget(self.manual_forward_button, 0, 1)
+        grid.addWidget(self.manual_left_button, 1, 0)
+        grid.addWidget(self.manual_stop_button, 1, 1)
+        grid.addWidget(self.manual_right_button, 1, 2)
+        grid.addWidget(self.manual_backward_button, 2, 1)
+        self.keyboard_hint_label = QLabel(self._t("manual_hint"))
+        self.keyboard_hint_label.setWordWrap(True)
+        grid.addWidget(self.keyboard_hint_label, 3, 0, 1, 3)
         return box
 
     def _build_ai_panel(self) -> QGroupBox:
-        box = QGroupBox("AI programming (requires internet)")
+        box = QGroupBox(self._t("ai"))
         layout = QVBoxLayout(box)
         self.ai_instruction = QLineEdit()
-        self.ai_instruction.setPlaceholderText(
-            "e.g. 'drive forward for two seconds, then turn right'"
-        )
+        self.ai_instruction.setPlaceholderText(self._t("ai_placeholder"))
         layout.addWidget(self.ai_instruction)
         row = QHBoxLayout()
-        self.ai_run_button = QPushButton("Run")
+        self.ai_run_button = QPushButton(self._t("ai_run"))
         self.ai_run_button.clicked.connect(self._on_ai_run_clicked)
         row.addWidget(self.ai_run_button)
         self.ai_status_label = QLabel("")
@@ -427,10 +713,10 @@ class MainWindow(QMainWindow):
 
     def _build_safety_panel(self) -> QHBoxLayout:
         layout = QHBoxLayout()
-        self.resume_button = QPushButton("Resume")
+        self.resume_button = QPushButton(self._t("resume"))
         self.resume_button.clicked.connect(self._on_resume_clicked)
         layout.addWidget(self.resume_button)
-        self.emergency_button = QPushButton("EMERGENCY STOP")
+        self.emergency_button = QPushButton(self._t("emergency"))
         self.emergency_button.setStyleSheet(
             "background-color: #c0392b; color: white; font-weight: bold; padding: 12px;"
         )
@@ -439,7 +725,7 @@ class MainWindow(QMainWindow):
         return layout
 
     def _build_console_panel(self) -> QGroupBox:
-        box = QGroupBox("Developer console")
+        box = QGroupBox(self._t("console"))
         layout = QVBoxLayout(box)
         self.dev_console = QTextEdit()
         self.dev_console.setReadOnly(True)
@@ -450,9 +736,9 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.dev_console)
         row = QHBoxLayout()
         row.addStretch(1)
-        clear_button = QPushButton("Clear")
-        clear_button.clicked.connect(self.dev_console.clear)
-        row.addWidget(clear_button)
+        self.console_clear_button = QPushButton(self._t("console_clear"))
+        self.console_clear_button.clicked.connect(self.dev_console.clear)
+        row.addWidget(self.console_clear_button)
         layout.addLayout(row)
         return box
 
@@ -468,7 +754,7 @@ class MainWindow(QMainWindow):
             self.mode_combo.blockSignals(False)
 
         needs_internet = MODE_REQUIRES_INTERNET[mode]
-        self.mode_hint_label.setText("Requires internet" if needs_internet else "Offline")
+        self.mode_hint_label.setText(self._t("mode_online") if needs_internet else self._t("mode_offline"))
         self.manual_panel.setVisible(mode == OperatingMode.MANUAL)
         self.voice_panel.setVisible(mode != OperatingMode.MANUAL)
         self.ai_panel.setVisible(mode == OperatingMode.AI_PROGRAMMING)
@@ -480,7 +766,7 @@ class MainWindow(QMainWindow):
         else:
             self._stop_recognizer()
 
-        self.statusBar().showMessage(f"Mode: {_MODE_LABELS[mode]}")
+        self.statusBar().showMessage(f"{self._t('mode_status')}: {self._mode_label(mode)}")
 
     def _on_mode_combo_changed(self, _index: int) -> None:
         mode = self.mode_combo.currentData()
@@ -507,8 +793,8 @@ class MainWindow(QMainWindow):
         await self.link.disconnect()
 
     def _on_link_state(self, state: ConnectionState, detail: str | None) -> None:
-        self.status_label.setText(_STATE_LABELS[state] + (f" ({detail})" if detail else ""))
-        self.connect_button.setText("Disconnect" if state == ConnectionState.CONNECTED else "Connect")
+        self.status_label.setText(self._state_label(state) + (f" ({detail})" if detail else ""))
+        self.connect_button.setText(self._t("disconnect") if state == ConnectionState.CONNECTED else self._t("connect"))
         self.connect_button.setEnabled(state not in (ConnectionState.SCANNING, ConnectionState.CONNECTING))
         if state is ConnectionState.CONNECTED:
             self._append_console(
@@ -657,7 +943,7 @@ class MainWindow(QMainWindow):
             log.warning("Failed to persist config: %s", exc)
 
     def _sync_invert_button_label(self) -> None:
-        self.invert_button.setText("Invert Drive: ON" if self.invert_drive else "Invert Drive: OFF")
+        self.invert_button.setText(self._t("invert_on") if self.invert_drive else self._t("invert_off"))
 
     def _refresh_motor_map_label(self) -> None:
         left_motor = int(self.motors.profile.left_motor)
@@ -740,37 +1026,37 @@ class MainWindow(QMainWindow):
     def _refresh_running_status(self) -> None:
         command = self._active_command
         if command is None:
-            self.run_action_label.setText("🤖 Action: idle")
-            self.run_motors_label.setText("⚙️ Motors: —")
-            self.run_speed_label.setText("🚀 Speed: —")
-            self.run_duration_label.setText("⏱ Duration: —")
-            self.run_remaining_label.setText("⌛ Left: —")
+            self.run_action_label.setText(self._t("run_action_idle"))
+            self.run_motors_label.setText(f"{self._t('run_motors')}: —")
+            self.run_speed_label.setText(f"{self._t('run_speed')}: —")
+            self.run_duration_label.setText(f"{self._t('run_duration')}: —")
+            self.run_remaining_label.setText(f"{self._t('run_remaining')}: —")
             return
 
-        self.run_action_label.setText(f"🤖 Action: {command.action.value}")
-        self.run_motors_label.setText(f"⚙️ Motors: {self._format_motor_targets(command.action)}")
-        self.run_speed_label.setText(f"🚀 Speed: {command.speed}")
+        self.run_action_label.setText(f"{self._t('run_action')}: {command.action.value}")
+        self.run_motors_label.setText(f"{self._t('run_motors')}: {self._format_motor_targets(command.action)}")
+        self.run_speed_label.setText(f"{self._t('run_speed')}: {command.speed}")
 
         duration = self._active_duration_s
         if duration is None:
-            self.run_duration_label.setText("⏱ Duration: ∞")
-            self.run_remaining_label.setText("⌛ Left: ∞")
+            self.run_duration_label.setText(f"{self._t('run_duration')}: ∞")
+            self.run_remaining_label.setText(f"{self._t('run_remaining')}: ∞")
             return
 
-        self.run_duration_label.setText(f"⏱ Duration: {duration:.2f}s")
+        self.run_duration_label.setText(f"{self._t('run_duration')}: {duration:.2f}s")
         started = self._active_started_at or time.monotonic()
         remaining = max(0.0, duration - (time.monotonic() - started))
-        self.run_remaining_label.setText(f"⌛ Left: {remaining:.2f}s")
+        self.run_remaining_label.setText(f"{self._t('run_remaining')}: {remaining:.2f}s")
 
         if remaining <= 0.0 and command.action in {Action.FORWARD, Action.BACKWARD, Action.LEFT, Action.RIGHT}:
             self._active_command = None
             self._active_started_at = None
             self._active_duration_s = None
-            self.run_action_label.setText("🤖 Action: idle")
-            self.run_motors_label.setText("⚙️ Motors: —")
-            self.run_speed_label.setText("🚀 Speed: —")
-            self.run_duration_label.setText("⏱ Duration: —")
-            self.run_remaining_label.setText("⌛ Left: —")
+            self.run_action_label.setText(self._t("run_action_idle"))
+            self.run_motors_label.setText(f"{self._t('run_motors')}: —")
+            self.run_speed_label.setText(f"{self._t('run_speed')}: —")
+            self.run_duration_label.setText(f"{self._t('run_duration')}: —")
+            self.run_remaining_label.setText(f"{self._t('run_remaining')}: —")
 
     # ------------------------------------------------------------------ #
     # Manual mode
@@ -968,7 +1254,7 @@ class MainWindow(QMainWindow):
         self.listening_label.setText(f"Voice error: {message}")
 
     def _on_listening_changed(self, listening: bool) -> None:
-        self.listening_label.setText("Listening…" if listening else "Not listening")
+        self.listening_label.setText(self._t("voice_listening") if listening else self._t("voice_not_listening"))
 
     # ------------------------------------------------------------------ #
     # AI programming
