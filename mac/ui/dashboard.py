@@ -11,6 +11,7 @@ import asyncio
 import logging
 from dataclasses import replace
 from datetime import datetime
+from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeyEvent
@@ -710,7 +711,18 @@ class MainWindow(QMainWindow):
             return
         self.listening_label.setText("Loading model…")
         try:
-            model_path = str(self.config.vosk_model_path(language))
+            model_dir = self.config.vosk_model_path(language)
+            if not model_dir.exists():
+                raise FileNotFoundError(
+                    f"Vosk model folder not found: {model_dir}. "
+                    "Download and unpack the model into this path."
+                )
+            if not any((model_dir / name).exists() for name in ("am", "graph", "conf")):
+                raise FileNotFoundError(
+                    f"Vosk model looks incomplete: {model_dir}. "
+                    "Expected at least one of: am/, graph/, conf/."
+                )
+            model_path = str(Path(model_dir))
             model = await asyncio.to_thread(load_model, model_path)
         except Exception as exc:  # noqa: BLE001 - shown to the user, app keeps running
             log.exception("Failed to load Vosk model for %s", language)
