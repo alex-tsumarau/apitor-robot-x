@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import argparse
 import importlib.metadata
+import json
 import shutil
 import subprocess
 import sys
+from urllib.request import Request, urlopen
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -26,13 +28,27 @@ def main() -> None:
         shutil.copy2(ROOT / name, legal / name)
     for distribution in importlib.metadata.distributions():
         for file in distribution.files or ():
-            if any(part.lower().startswith(("license", "licence", "copying", "notice"))
+            if any(part.lower().startswith(("license", "licence", "copying", "notice", "lgpl", "gpl", "copyright"))
                    for part in file.parts):
                 original = distribution.locate_file(file)
                 if original.is_file():
                     target = legal / distribution.metadata["Name"] / file
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(original, target)
+    # pygame wheels omit the license texts for their bundled SDL libraries.
+    pygame_version = importlib.metadata.version("pygame")
+    request = Request(
+        f"https://api.github.com/repos/pygame/pygame/contents/docs/licenses?ref={pygame_version}",
+        headers={"User-Agent": "Robot-X-Studio-build"},
+    )
+    with urlopen(request, timeout=30) as response:
+        licenses = json.load(response)
+    pygame_legal = legal / "pygame" / "bundled-libraries"
+    pygame_legal.mkdir(parents=True, exist_ok=True)
+    for item in licenses:
+        if item["type"] == "file" and item["name"].startswith("LICENSE."):
+            with urlopen(item["download_url"], timeout=30) as response:
+                (pygame_legal / item["name"]).write_bytes(response.read())
     command = [
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed",
         "--name", "Robot X Studio", "--distpath", str(dist), "--workpath", str(build / "work"),

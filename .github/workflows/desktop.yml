@@ -47,11 +47,16 @@ jobs:
       - name: Smoke-test packaged application
         shell: bash
         run: |
-          if [ "${{ matrix.platform }}" = "mac" ]; then
-            "dist/mac/Robot X Studio.app/Contents/MacOS/Robot X Studio" --smoke-check
-          else
-            "dist/windows/Robot X Studio/Robot X Studio.exe" --smoke-check
-          fi
+          python - <<'PY'
+          import subprocess
+          from pathlib import Path
+          executable = (
+              Path("dist/mac/Robot X Studio.app/Contents/MacOS/Robot X Studio")
+              if "${{ matrix.platform }}" == "mac"
+              else Path("dist/windows/Robot X Studio/Robot X Studio.exe")
+          )
+          subprocess.run([str(executable.resolve()), "--smoke-check"], check=True, timeout=60)
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: Robot-X-Studio-${{ matrix.platform }}
